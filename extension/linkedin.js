@@ -79,18 +79,36 @@
 
   // ---------------------------------------------------------------- finding posts
 
+  // Whether n is bigger than one post: the page, the feed, or a block with several posts in it.
+  // Three separate signs, so that one LinkedIn renames doesn't let a page-sized block through:
+  // the page's landmarks, the posts the selectors above know, and the cards' own keys (each
+  // feed card has one "update-card-focus…" key, a reshare included).
+  function severalPosts(n) {
+    if (n.matches('main, [role="main"]') || n.querySelector('main, [role="main"], [data-testid="mainFeed"]')) return true;
+    const inside = [...n.querySelectorAll(POST)].filter((p) => !p.closest(COMMENTS) && isPost(p));
+    if (inside.filter((p) => !inside.some((other) => other !== p && other.contains(p))).length > 1) return true;
+    const cards = [n, ...n.querySelectorAll('[componentkey^="update-card-focus"]')]
+      .map((el) => el.getAttribute("componentkey") || "").filter((k) => k.startsWith("update-card-focus"));
+    return new Set(cards).size > 1;
+  }
+
   // The smallest block around el that has a post's text and a reaction button: the post, on a
-  // page laid out in a way none of the selectors above know.
+  // page laid out in a way none of the selectors above know. A menu LinkedIn draws outside the
+  // post (the "…" menu's Save, the reactions picker) has none: going up from it reaches the
+  // whole page, whose first name is yours (the profile card) and whose first text is the
+  // feed's first post. That is no post, and the caller falls back to the one you last touched.
   function cardOf(el) {
     for (let n = el; n && n !== document.body; n = n.parentElement) {
-      if (n.querySelector(REACT_BUTTON) && n.querySelector(`${NEW_TEXT}, ${OLD_TEXT}`)) return n;
+      if (n.querySelector(REACT_BUTTON) && n.querySelector(`${NEW_TEXT}, ${OLD_TEXT}`)) return severalPosts(n) ? null : n;
     }
     return null;
   }
 
   function postOf(el, { inComments = false } = {}) {
     if (!(el instanceof Element) || (!inComments && el.closest(COMMENTS))) return null;
-    return el.closest(POST) || cardOf(el);
+    // A feed item is any child of the feed, a menu or a placeholder too: only a post counts.
+    const item = el.closest(POST);
+    return item && isPost(item) ? item : cardOf(el);
   }
 
   const isPost = (p) => p.matches(OLD_POST) || Boolean(p.querySelector(NEW_TEXT) || p.querySelector(REACT_BUTTON));
@@ -338,9 +356,11 @@
     };
   }
 
-  // Everything the server needs from one post, or null when it has no id or no text.
+  // Everything the server needs from one post, or null when it has no id or no text. A block
+  // with several posts in it is not one post: its first name and its first text would come
+  // from different places (your profile card, the feed's first post), so it's never read.
   function readPost(post) {
-    if (!post) return null;
+    if (!post || severalPosts(post)) return null;
     return (post.matches(OLD_POST) && readOld(post)) || readNew(post);
   }
 
@@ -398,6 +418,7 @@
 
   // Why a post couldn't be read, in words that say where it went wrong.
   function unreadable(post) {
+    if (severalPosts(post)) return "couldn't tell which post it was. Right-click the post and pick \"Send this post to your brain\".";
     if (!urnOf(post) && !keyOf(post)) return "couldn't find its id on the page.";
     return "couldn't find its text on the page.";
   }

@@ -7,7 +7,8 @@
 //   postOf(el, { inComments })   the post an element is in, or null
 //   readPost(post)               what the server needs from it, or null
 //   posts(), pagePost(), onPostPage()   every post on the page; the one a post's own page is about
-//   actionOf(target, post)       { name, setting: "save" | "react", menu } for a click that saves or reacts
+//   actionOf(target, post)       { name, setting: "save" | "react", menu } for a click that saves or reacts;
+//                                menu: the click is in a menu, which belongs to the post you opened it from
 //   ignore(target), onClick(target), onHover(target)   optional: clicks to skip, and the site's own bookkeeping
 //   unreadable(post)             why a post couldn't be read
 // It only reads the page: it never clicks, types or changes anything on the site.
@@ -103,12 +104,20 @@ window.brainCapture = (site) => {
       const target = e.target instanceof Element ? e.target : null;
       if (!alive() || !target || site.ignore?.(target)) return;
       const post = site.postOf(target);
-      remember(post);
       site.onClick?.(target);
       const action = site.actionOf(target, post);
+      // A menu item (Save, a reaction in the picker, Repost) belongs to the post whose button
+      // opened the menu, remembered when you clicked or hovered that button. The site can draw
+      // the menu anywhere, so what's around it says nothing: it's only a fallback, and it never
+      // replaces the remembered post.
+      if (!action?.menu) remember(post);
       if (!action || !settings[action.setting]) return;
-      const owner = post || (action.menu && Date.now() - lastPostAt < 60000 ? lastPost : null);
-      if (!owner?.isConnected) return;
+      const opened = Date.now() - lastPostAt < 60000 && lastPost?.isConnected ? lastPost : null;
+      const owner = action.menu ? opened || post : post;
+      if (!owner?.isConnected) {
+        toast("This post wasn't sent: couldn't tell which post it was. Right-click the post and pick \"Send this post to your brain\".", "error");
+        return;
+      }
       try {
         const data = site.readPost(owner);
         if (data) send(data, action.name);
