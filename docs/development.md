@@ -45,7 +45,7 @@ Two more Windows traps:
 
 ## Prompt caching
 
-Caching only hits when the beginning of the prompt is byte-for-byte the same as a recent call. Ask puts everything stable (the instructions in `ask.md` and the whole catalog) in the system prompt file, and only the keyword hints, the conversation so far and the question on stdin. Measured on real questions: follow-ups get 96–97% of their input from the cache and cost $0.02–0.04, against about $0.10 for a first question. The cache is lost when the catalog changes (every capture rebuilds it) and after a few minutes without a question.
+Caching only hits when the beginning of the prompt is byte-for-byte the same as a recent call. Ask puts everything stable (the instructions in `ask.md` and the whole catalog) in the system prompt file, and only the keyword hints, the conversation so far and the question on stdin. Measured on real questions: follow-ups get 96–97% of their input from the cache, and use 3 to 5 times less of the plan than a first question. The cache is lost when the catalog changes (every capture rebuilds it) and after a few minutes without a question.
 
 ## Git sync
 

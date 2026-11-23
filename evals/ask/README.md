@@ -15,7 +15,6 @@ Can *Ask the brain* answer questions whose answer is spread across several notes
 | Questions that needed a text search to find the second source | **1** (the two sources share no concept) |
 | "Not in the vault" control | refused correctly after one search, nothing invented |
 | Details spot-checked against the notes | 15 numbers, names and timestamps: none invented |
-| Cost | **$0.63** for all 12; median **$0.044** per question (the first, with a cold cache, $0.16) |
 | Time | median **10 s** (7.5–14 s) |
 | Input served from the prompt cache | median **92%** after the first question |
 
@@ -42,13 +41,13 @@ Claude opened the *Decision model* concept note, followed its "Seen in" links to
 - OpenAI's Decisions API answering in a few hundred milliseconds;
 - the trading desk using Jev to pick which seat acts next and to gate closed trades.
 
-It also said which source gives no price. Cost: 4 notes, 5 steps, $0.08, 12 s.
+It also said which source gives no price. It took 4 notes, 5 steps and 12 s.
 
 **A bridge the catalog can't see.** *"There's a tool that shows up both in a video and in a post I saved about removing refusals from AI models. What is it…?"*
-The tool, Heretic, appears nowhere in the catalog. Claude opened the LinkedIn post, followed its link to the *Abliteration* concept note, found Heretic in the video's entry there, and answered: Heretic, about 5½ minutes and $5 on an A6000. It added that these figures are self-reported. Cost: 2 notes, 3 steps.
+The tool, Heretic, appears nowhere in the catalog. Claude opened the LinkedIn post, followed its link to the *Abliteration* concept note, found Heretic in the video's entry there, and answered: Heretic, about 5½ minutes and $5 on an A6000. It added that these figures are self-reported. It took 2 notes and 3 steps.
 
 **A contradiction across platforms.** *"The X course about running a company with 50 agents says to put hard rules in CLAUDE.md. Does anything else I saved disagree?"*
-The two posts share no concept. Claude read the X course, recognised the LinkedIn post from its one-line summary in the catalog, and set them against each other. The course says to put "Never send an email without my approval" in CLAUDE.md. The post says CLAUDE.md rules are requests Claude may ignore, and that hooks make them hold; its author found 9 unprotected "never" rules in his own 181-line file. Cost: 2 notes, 3 steps.
+The two posts share no concept. Claude read the X course, recognised the LinkedIn post from its one-line summary in the catalog, and set them against each other. The course says to put "Never send an email without my approval" in CLAUDE.md. The post says CLAUDE.md rules are requests Claude may ignore, and that hooks make them hold; its author found 9 unprotected "never" rules in his own 181-line file. It took 2 notes and 3 steps.
 
 ## A bug it found
 
