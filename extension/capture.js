@@ -1,15 +1,16 @@
 // Shared by the scripts that read posts on a site (linkedin.js, x.js…), loaded before them: the
-// message at the bottom of the page, sending a post to the brain, the save/react listeners, and
-// the answers to the right-click menu and the popup. A site script only says how its pages are
-// built, by calling brainCapture() with:
+// message at the bottom of the page, sending a post to the brain, the save listener, and the
+// answers to the right-click menu and the popup. Only saving (bookmarking) a post sends it:
+// likes, reactions and reposts are too frequent to be a sign you want to keep it. A site
+// script only says how its pages are built, by calling brainCapture() with:
 //   source       the source's key on the server (sources.py): "post", "xpost"…
-//   settingsKey  where the popup keeps its two switches (save, react) for this site
+//   settingsKey  where the popup keeps its switch (save) for this site
 //   postOf(el, { inComments })   the post an element is in, or null
 //   readPost(post)               what the server needs from it, or null
 //   posts(), pagePost(), onPostPage()   every post on the page; the one a post's own page is about
-//   actionOf(target, post)       { name, setting: "save" | "react", menu } for a click that saves or reacts;
+//   saveOf(target)               { menu } for a click that saves the post, or null;
 //                                menu: the click is in a menu, which belongs to the post you opened it from
-//   ignore(target), onClick(target), onHover(target)   optional: clicks to skip, and the site's own bookkeeping
+//   ignore(target), onClick(target)   optional: clicks to skip, and the site's own bookkeeping
 //   unreadable(post)             why a post couldn't be read
 // It only reads the page: it never clicks, types or changes anything on the site.
 
@@ -40,12 +41,12 @@ window.brainCapture = (site) => {
   if (window.__feedBrainAlive?.()) return;
   window.__feedBrainAlive = alive;
 
-  const settings = { save: true, react: true };
-  let lastPost = null; // the post you last clicked or hovered: its menus can open outside it
+  const settings = { save: true };
+  let lastPost = null; // the post you last clicked: its menus can open outside it
   let lastPostAt = 0;
   let lastRightClicked = null;
   let lastRightClickedAt = 0;
-  const sentAt = new Map(); // post -> time, so a like followed by a save sends the post once
+  const sentAt = new Map(); // post -> time, so a double click sends the post once
 
   chrome.storage.local.get(site.settingsKey).then((stored) => Object.assign(settings, stored[site.settingsKey]));
   chrome.storage.onChanged.addListener((changes) => {
@@ -105,37 +106,28 @@ window.brainCapture = (site) => {
       if (!alive() || !target || site.ignore?.(target)) return;
       const post = site.postOf(target);
       site.onClick?.(target);
-      const action = site.actionOf(target, post);
-      // A menu item (Save, a reaction in the picker, Repost) belongs to the post whose button
-      // opened the menu, remembered when you clicked or hovered that button. The site can draw
-      // the menu anywhere, so what's around it says nothing: it's only a fallback, and it never
+      const save = site.saveOf(target);
+      // A menu item (LinkedIn's Save, X's Bookmark in the share menu) belongs to the post whose
+      // button opened the menu, remembered when you clicked that button. The site can draw the
+      // menu anywhere, so what's around it says nothing: it's only a fallback, and it never
       // replaces the remembered post.
-      if (!action?.menu) remember(post);
-      if (!action || !settings[action.setting]) return;
+      if (!save?.menu) remember(post);
+      if (!save || !settings.save) return;
       const opened = Date.now() - lastPostAt < 60000 && lastPost?.isConnected ? lastPost : null;
-      const owner = action.menu ? opened || post : post;
+      const owner = save.menu ? opened || post : post;
       if (!owner?.isConnected) {
         toast("This post wasn't sent: couldn't tell which post it was. Right-click the post and pick \"Send this post to your brain\".", "error");
         return;
       }
       try {
         const data = site.readPost(owner);
-        if (data) send(data, action.name);
+        if (data) send(data, "saved");
         else toast(`This post wasn't sent: ${site.unreadable(owner)}`, "error");
       } catch (err) {
         toast(`This post wasn't sent: ${err.message}`, "error");
       }
     },
     true,
-  );
-
-  // A menu that opens on hover (LinkedIn's reactions) can sit outside the post: remember whose it was.
-  document.addEventListener(
-    "mouseover",
-    (e) => {
-      if (alive() && e.target instanceof Element) remember(site.onHover?.(e.target));
-    },
-    { capture: true, passive: true },
   );
 
   document.addEventListener(

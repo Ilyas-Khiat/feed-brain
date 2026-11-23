@@ -40,7 +40,7 @@ extension ──url──▶ server: 1. metadata (yt-dlp, oEmbed fallback) + tra
 feed-brain/                     (this folder: the code)
 ├─ extension/                   Chrome extension (Manifest V3)
 │  ├─ background.js             sends videos and posts, polls jobs, badge + notifications
-│  ├─ capture.js                shared by the sites' scripts: sending a post, the save/react clicks,
+│  ├─ capture.js                shared by the sites' scripts: sending a post, the save clicks,
 │  │                            the right-click menu, the message at the bottom of the page
 │  ├─ linkedin.js, x.js         how LinkedIn's and X's pages are built: reading a post and what you did
 │  ├─ popup.html/js/css         send button, focus field, LinkedIn settings, recent runs + what each changed

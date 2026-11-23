@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). The server (`__version__` in `server/brain_server.py`) and the extension (`extension/manifest.json`) always share one version, and a release tag must match it.
 
+## [Unreleased]
+
+### Changed
+- Only saving (LinkedIn) or bookmarking (X) a post sends it, besides right-clicking it. Likes, reactions and reposts no longer send anything, and their switch is gone from the popup.
+
+### Fixed
+- Saving a LinkedIn post from its `…` menu could send the feed's first post instead, with your own name as its author. A menu now belongs to the post you opened it from, and a block holding several posts is never sent.
+
 ## [1.0.0] - 2026-11-12
 
 First public release.

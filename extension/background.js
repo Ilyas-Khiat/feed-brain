@@ -211,7 +211,7 @@ chrome.runtime.onInstalled.addListener(async () => {
       documentUrlPatterns: SITES.flatMap((site) => site.patterns),
     }),
   );
-  // So saves and reactions work in the tabs already open, without reloading them.
+  // So saves work in the tabs already open, without reloading them.
   for (const site of SITES) {
     for (const tab of await chrome.tabs.query({ url: site.patterns })) {
       addScripts(tab.id, site).catch((e) => console.warn(`Couldn't add the ${site.name} scripts to an open tab:`, e));
@@ -235,7 +235,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handlers = {
     capture: async () => capture(await activeTab(), msg),
     "capture-page-post": async () => capturePagePost(await activeTab(), msg.force),
-    "capture-post": async () => capturePost(msg.post, msg.action, msg.source), // from capture.js: a save or a reaction
+    "capture-post": async () => capturePost(msg.post, msg.action, msg.source), // from capture.js: a save or a bookmark
     poll: async () => poll(),
     health: async () => api("/health"),
   };

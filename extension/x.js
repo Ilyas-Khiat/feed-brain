@@ -1,13 +1,13 @@
 // How X's pages are built, for capture.js (loaded first), which does the rest: a post is sent
-// when you bookmark it, like it or repost it (each can be turned off in the popup), when you
-// right-click it and pick "Send this post to your brain", or from the popup on a post's own page.
+// when you bookmark it (can be turned off in the popup), when you right-click it and pick "Send
+// this post to your brain", or from the popup on a post's own page. Likes and reposts send nothing.
 // It only reads the page: it never clicks, types or changes anything on X.
 //
 // X has two layouts, and this reads both:
 // - the new one (seen in November 2026): a post is an <article>, its text the first
 //   div[dir="auto"] in it, its date a link to the post ("16h", "21:11 · 4 Nov 2026"). A quoted
 //   post is an <article> inside a div[role="link"][data-slot="embedded-tweet-frame"]. The buttons
-//   sit in [data-engagement-action="like" | "bookmark" | "retweet"], with aria-pressed saying
+//   sit in [data-engagement-action="like" | "bookmark" | "retweet"…], with aria-pressed saying
 //   whether you already did it.
 // - the older one, marked with data-testid attributes: the post is article[data-testid="tweet"],
 //   its text [data-testid="tweetText"], its author [data-testid="User-Name"], its date a <time>.
@@ -279,17 +279,12 @@
     return !!button && button.getAttribute("aria-pressed") !== "true";
   };
 
-  // What you did: a bookmark (saved), a like, or a repost (confirmed in a menu outside the post).
-  function actionOf(target) {
-    if (target.closest('[data-testid="bookmark"]') || fresh(target, "bookmark")) return { name: "saved", setting: "save" };
-    if (target.closest('[data-testid="like"]') || fresh(target, "like")) return { name: "like", setting: "react" }; // "unlike" is taking it back
-    if (target.closest('[data-testid="retweetConfirm"]')) return { name: "repost", setting: "react", menu: true };
-    // A menu that opens outside the post: "Repost" (after the repost button; "Undo repost" is
-    // taking it back) or "Bookmark" (in the share menu).
+  // A bookmark: the button under the post (pressing it again takes the bookmark back), or
+  // "Bookmark" in the share menu, which opens outside the post.
+  function saveOf(target) {
+    if (target.closest('[data-testid="bookmark"]') || fresh(target, "bookmark")) return { menu: false };
     const item = target.closest('[role="menuitem"]');
-    const label = item ? fold(item.innerText) : "";
-    if (/^(repost|retweet|reposter|republier|retweeter)$/.test(label)) return { name: "repost", setting: "react", menu: true };
-    if (/^(bookmark|ajouter aux signets)\b/.test(label)) return { name: "saved", setting: "save", menu: true };
+    if (item && /^(bookmark|ajouter aux signets)\b/.test(fold(item.innerText))) return { menu: true };
     return null;
   }
 
@@ -302,6 +297,6 @@
     pagePost,
     onPostPage,
     unreadable,
-    actionOf,
+    saveOf,
   });
 })();

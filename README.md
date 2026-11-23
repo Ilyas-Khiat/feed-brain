@@ -29,7 +29,7 @@ I watch a lot of technical video as a first pass before reading papers, and with
 
 | | |
 |---|---|
-| **1. Capture** | Click the extension on a YouTube video (or press Alt+Shift+Y). On LinkedIn and X, saving or bookmarking a post is enough, or right-click it and pick *Send this post to your brain*. Likes and reposts send it too, unless you switch that off in the popup. You don't change anything about how you browse. |
+| **1. Capture** | Click the extension on a YouTube video (or press Alt+Shift+Y). On LinkedIn and X, saving or bookmarking a post is enough, or right-click it and pick *Send this post to your brain*. Likes, reactions and reposts send nothing. You don't change anything about how you browse. |
 | **2. Distill** | Claude writes a note sized to the video: a spoiler, 3 to 8 key claims each with an example and a timestamp link, the sources the video cites, and a verdict (*watch*, *skim* or *skip*). A 20-minute video becomes about 250 words. |
 | **3. Connect** | The ideas go into shared **concept notes**. The tenth video about attention updates the *Attention* note rather than making a new one, so knowledge builds up instead of piling up. |
 | **4. Check** | The claims that matter most are web-searched. A disputed one gets a ⚠ flag and a source, and the note gets a trust rating. |
@@ -170,7 +170,7 @@ Runs on **macOS, Linux and Windows**. Needs Python 3.10+, Chrome (or another Chr
 
 ## Responsible use
 
-The extension reads only the page you're on and what you click: it never crawls feeds, scrolls, or acts on LinkedIn or X for you. Opening an X article in a background tab to read it in full is the one exception, and it only happens for a post you just bookmarked, liked or right-clicked. Even so, LinkedIn's and X's terms restrict automated collection of their content. This is a personal tool, provided as is: use it on your own account, and read their terms first.
+The extension reads only the page you're on and what you click: it never crawls feeds, scrolls, or acts on LinkedIn or X for you. Opening an X article in a background tab to read it in full is the one exception, and it only happens for a post you just bookmarked or right-clicked. Even so, LinkedIn's and X's terms restrict automated collection of their content. This is a personal tool, provided as is: use it on your own account, and read their terms first.
 
 ## License
 

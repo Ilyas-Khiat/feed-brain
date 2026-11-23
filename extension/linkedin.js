@@ -1,6 +1,6 @@
 // How LinkedIn's pages are built, for capture.js (loaded first), which does the rest: a post is
-// sent when you save it or react to it (each can be turned off in the popup), when you right-click
-// it and pick "Send this post to your brain", or from the popup on a single post's page.
+// sent when you save it (can be turned off in the popup), when you right-click it and pick "Send
+// this post to your brain", or from the popup on a single post's page. Reactions send nothing.
 // It only reads the page: it never clicks, types or changes anything on LinkedIn.
 //
 // LinkedIn has two layouts, and both are read:
@@ -44,30 +44,22 @@
     ".update-components-actor__single-line-truncate",
   ].join(",");
   const OLD_ACTOR_HEADLINE = ".update-components-actor__description, .feed-shared-actor__description";
-  // The post's own reaction button. Comments have theirs further down, so only the first counts.
+  // The post's own reaction button: not read as an action, but where the post ends and its
+  // comments begin. Comments have theirs further down, so only the first counts.
   const REACT_BUTTON = [
     "button.react-button__trigger", 'button[aria-label^="React"]', 'button[aria-label^="Réagir"]',
     'button[aria-label^="Reaction button state"]', 'button[aria-label^="État du bouton de réaction"]',
   ].join(",");
-  const REACTIONS_MENU_BUTTON = 'button[aria-label^="Open reactions menu"], button[aria-label^="Ouvrir le menu des réactions"]';
   const CONTROL_MENU_BUTTON = [
     ".feed-shared-control-menu__trigger", 'button[aria-label^="Open control menu"]',
     'button[aria-label^="Ouvrir le menu de commandes"]',
   ].join(",");
   const OLD_MENU = '[role="menu"], .artdeco-dropdown__content, .feed-shared-control-menu__content';
-  const OLD_REACTION_PICK = '.reactions-menu button, [class*="reactions-menu"] button, button[class*="reactions-menu__reaction"]';
-  // Reaction names as LinkedIn labels them, in English and French; anything else is "reacted".
-  const REACTIONS = {
-    like: ["like", "j'aime"], celebrate: ["celebrate", "bravo"], support: ["support", "soutien"],
-    love: ["love", "j'adore"], insightful: ["insightful", "instructif"], funny: ["funny", "drole", "amusant"],
-  };
-  const REACTION_LABELS = new Set(Object.values(REACTIONS).flat());
   const MONTHS = "jan|janv|feb|fev|fevr|mar|mars|apr|avr|may|mai|jun|juin|jul|juil|aug|aou|aout|sep|sept|oct|nov|dec";
   // "3 h", "1 j", "2 sem.", "5 mo", "25 oct.", "3 mars 2025": when the post was published.
   const DATE_RE = new RegExp(`^(\\d+\\s*(s|min|h|j|d|sem|w|mo|mois|an|ans|y|yr)\\b|\\d{1,2}\\s+(${MONTHS})\\b)`);
 
   let menuOpenedAt = 0; // when you last opened a post's "…" menu
-  let pickerOpenedAt = 0; // when you last opened (or hovered) a post's reactions
 
   // A name or a headline. LinkedIn writes names twice (once for screen readers) and follows
   // them with "• 2nd" or "• Following".
@@ -366,33 +358,6 @@
 
   // ---------------------------------------------------------------- what you did
 
-  // Already reacted: a click takes the reaction back. The older layout says so with aria-pressed,
-  // the current one by naming the reaction instead of "no reaction" in the button's label.
-  function reacted(button) {
-    if (button.getAttribute("aria-pressed") === "true") return true;
-    const label = fold(button.getAttribute("aria-label"));
-    return /^(reaction button state|etat du bouton de reaction)/.test(label) && !/(no reaction|aucune reaction)/.test(label);
-  }
-
-  function reactionName(el) {
-    const label = fold(el.getAttribute("aria-label") || el.querySelector("img")?.alt || el.innerText)
-      .replace(/^(react with|reagir avec)\s+/, "");
-    return Object.keys(REACTIONS).find((name) => REACTIONS[name].some((w) => label.includes(w))) || "reacted";
-  }
-
-  // A reaction picked from the picker (current layout): a button named after a reaction,
-  // shortly after you opened or hovered a post's reactions.
-  function reactionPick(target) {
-    const old = target.closest(OLD_REACTION_PICK);
-    if (old) return old;
-    if (Date.now() - pickerOpenedAt > 30000) return null;
-    const el = target.closest('button, [role="button"], [role="menuitem"], [role="radio"]');
-    if (!el || el.matches(REACT_BUTTON) || el.hasAttribute("aria-pressed")) return null;
-    const label = fold(el.getAttribute("aria-label") || el.querySelector("img")?.alt || el.innerText)
-      .replace(/^(react with|reagir avec)\s+/, "");
-    return REACTION_LABELS.has(label) ? el : null;
-  }
-
   // "Save" / "Enregistrer" in a post's "…" menu (not "Unsave", "Ne plus enregistrer").
   function saveItem(target) {
     if (target.closest(".option-save")) return target.closest(".option-save");
@@ -404,15 +369,6 @@
       const labels = [el.getAttribute("aria-label"), text.split("\n")[0], leaf?.textContent];
       if (labels.some((label) => /^(save|enregistrer)\b/.test(fold(label)))) return el;
     }
-    return null;
-  }
-
-  function actionOf(target) {
-    const pick = reactionPick(target);
-    if (pick) return { name: reactionName(pick), setting: "react", menu: true };
-    const react = target.closest(REACT_BUTTON);
-    if (react) return reacted(react) ? null : { name: "like", setting: "react", button: react };
-    if (saveItem(target)) return { name: "saved", setting: "save", menu: true };
     return null;
   }
 
@@ -435,20 +391,8 @@
     unreadable,
     onClick(target) {
       if (target.closest(CONTROL_MENU_BUTTON)) menuOpenedAt = Date.now();
-      if (target.closest(REACTIONS_MENU_BUTTON)) pickerOpenedAt = Date.now();
     },
-    // The reactions picker opens on hover, often outside the post.
-    onHover(target) {
-      const button = target.closest(`${REACT_BUTTON}, ${REACTIONS_MENU_BUTTON}`);
-      if (!button) return null;
-      pickerOpenedAt = Date.now();
-      return postOf(button);
-    },
-    actionOf(target, post) {
-      const action = actionOf(target);
-      // A comment's reaction button is further down the post: only the post's own counts.
-      if (action?.button && post && firstReact(post) !== action.button) return null;
-      return action;
-    },
+    // Save is in the post's "…" menu, which LinkedIn may draw outside the post.
+    saveOf: (target) => (saveItem(target) ? { menu: true } : null),
   });
 })();

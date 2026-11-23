@@ -153,21 +153,18 @@ async function capture(force = false) {
   }
 }
 
-// On LinkedIn or X: whether saves and reactions are sent, and whether this page's posts can be read.
+// On LinkedIn or X: whether saved posts are sent, and whether this page's posts can be read.
 async function initSite(tab, site) {
   $("site").hidden = false;
   $("site-name").textContent = site.name;
   $("site-save-text").textContent = site.save;
-  $("site-react-text").textContent = site.react;
   const stored = (await chrome.storage.local.get(site.key))[site.key] || {};
-  for (const key of ["save", "react"]) {
-    const box = $(`site-${key}`);
-    box.checked = stored[key] !== false;
-    box.addEventListener("change", async () => {
-      const current = (await chrome.storage.local.get(site.key))[site.key] || {};
-      await chrome.storage.local.set({ [site.key]: { ...current, [key]: box.checked } });
-    });
-  }
+  const box = $("site-save");
+  box.checked = stored.save !== false;
+  box.addEventListener("change", async () => {
+    const current = (await chrome.storage.local.get(site.key))[site.key] || {};
+    await chrome.storage.local.set({ [site.key]: { ...current, save: box.checked } });
+  });
   let status = null;
   try {
     status = await chrome.tabs.sendMessage(tab.id, { type: "brain-status" });

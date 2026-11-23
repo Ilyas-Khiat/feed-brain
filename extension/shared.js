@@ -4,7 +4,7 @@ export const VIDEO_URL = /^https:\/\/((www|m)\.)?youtube\.com\/(watch\?|shorts\/
 
 // The sites whose posts the extension reads. Each has its scripts (capture.js, then the one that
 // knows its pages), the source its posts become on the server (server/sources.py), its pages,
-// and the popup's two switches. A new site: an entry here, its script, and its matches in manifest.json.
+// and the popup's switch. A new site: an entry here, its script, and its matches in manifest.json.
 export const SITES = [
   {
     key: "linkedin", source: "post", name: "LinkedIn",
@@ -13,7 +13,7 @@ export const SITES = [
     postPage: /^https:\/\/www\.linkedin\.com\/(feed\/update\/urn(:|%3A)li|posts\/)/i,
     patterns: ["https://www.linkedin.com/*"],
     scripts: ["capture.js", "linkedin.js"],
-    save: "Send the posts I save", react: "Send the posts I react to",
+    save: "Send the posts I save",
   },
   {
     key: "x", source: "xpost", name: "X",
@@ -21,7 +21,7 @@ export const SITES = [
     postPage: /^https:\/\/(x|twitter)\.com\/[A-Za-z0-9_]{1,15}\/status\/\d+/,
     patterns: ["https://x.com/*", "https://twitter.com/*"],
     scripts: ["capture.js", "x.js"],
-    save: "Send the posts I bookmark", react: "Send the posts I like or repost",
+    save: "Send the posts I bookmark",
   },
 ];
 export const siteOf = (url) => SITES.find((site) => site.url.test(url || "")) || null;

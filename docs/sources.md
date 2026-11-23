@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-> **Responsible use.** The extension reads only the page you're on and the posts you act on. It never crawls a feed, scrolls, clicks or types on LinkedIn or X. The one exception is an X article you just bookmarked, liked or right-clicked, which is opened in a background tab to be read in full. LinkedIn's and X's terms still restrict automated collection of their content: this is a personal tool, for your own account, provided as is.
+> **Responsible use.** The extension reads only the page you're on and the posts you act on. It never crawls a feed, scrolls, clicks or types on LinkedIn or X. The one exception is an X article you just bookmarked or right-clicked, which is opened in a background tab to be read in full. LinkedIn's and X's terms still restrict automated collection of their content: this is a personal tool, for your own account, provided as is.
 
 ## LinkedIn posts
 
@@ -10,10 +10,9 @@ The extension also reads LinkedIn, so the posts you keep end up next to your vid
 
 **Sending a post.** Nothing to remember: a post goes to your brain when you
 - **save** it (the *Save* item in the post's `…` menu), or
-- **right-click** it and pick *Send this post to your brain*, or open the popup on a single post's page, or
-- **react** to it (Like, or any reaction from the picker; taking a reaction back doesn't count).
+- **right-click** it and pick *Send this post to your brain*, or open the popup on a single post's page.
 
-Saves and reactions can each be turned off in the popup, which only shows these settings on LinkedIn. Both are on at first: switch reactions off if you like posts you don't want to keep. Each time, a short message at the bottom of the LinkedIn page says what happened: sent, already in your brain, or why it couldn't be sent. Windows can hide Chrome's notifications, so this message is the one to watch. The badge counts the posts being written, and each finished post also gives a silent notification. A post you already sent isn't sent again.
+Reactions (Like or any other) send nothing: you react to far more posts than you want to keep. Saves can be turned off in the popup on a LinkedIn tab. Each time, a short message at the bottom of the LinkedIn page says what happened: sent, already in your brain, or why it couldn't be sent. Windows can hide Chrome's notifications, so this message is the one to watch. The badge counts the posts being written, and each finished post also gives a silent notification. A post you already sent isn't sent again.
 
 **The post note** (`posts/<author> - <start of the post>.md`) is shorter than a video's, since you've already read the post:
 - a one-line **gist**, naming the specific thing rather than the topic
@@ -21,7 +20,7 @@ Saves and reactions can each be turned off in the popup, which only shows these 
 - the **links** the post shares
 - **0–2 concepts**: an existing concept gets a "Seen in" entry for the post. A new concept is created only when the post explains the idea, not when it just names it.
 - a **verdict**: *keep* (an idea, fact, resource or person worth finding again) or *noise* (job news, engagement bait, ads). Noise posts keep their gist, so you can still find them, but they file no concepts.
-- what you did (`action: saved`, `like`, `celebrate`…), the date it was published, and the date you captured it
+- what you did (`action: saved` or `manual`; notes from older versions may say `like`, `celebrate`…), the date it was published, and the date you captured it
 - the **original post**, in a collapsed block written by the server, since posts get edited and deleted
 
 **How it works.** `linkedin.js` reads the post from the page you're on: author, headline, text, a reshared post, links, its pictures, and what else is attached. It never clicks or types anything on LinkedIn, and nothing crawls your feed or your saved items. LinkedIn's current layout often doesn't show a post's own link. The post is then known by the key LinkedIn gives it (SHA-256 of its id), so it's still recognised if you send it again. The note's `url` then points to the author's profile, and its publication date comes from the "1 j" or "25 oct." next to the author's name. The server checks what it receives and runs Claude with `prompt_post.md` on **Sonnet** (`post_model`), with at most one web search, and only when the post states a number or fact worth checking. Otherwise a post run is the same as a video run: the same sandbox, checks, catalog, log and git sync. A post takes about 20 seconds, around $0.10 of plan usage with this vault (a noise post a little less).
@@ -32,7 +31,7 @@ A vault created before posts existed has no post template in its `schema.md`, so
 
 ## X posts
 
-X posts work like LinkedIn posts, in their own folder (`xposts/`) and colour (green). A post goes to your brain when you **bookmark** it, when you **right-click** it and pick *Send this post to your brain*, or from the popup on a post's own page. **Liking** or **reposting** it sends it too; each can be turned off in the popup on x.com. The same message at the bottom of the page says what happened.
+X posts work like LinkedIn posts, in their own folder (`xposts/`) and colour (green). A post goes to your brain when you **bookmark** it, when you **right-click** it and pick *Send this post to your brain*, or from the popup on a post's own page. Likes and reposts send nothing; bookmarks can be turned off in the popup on x.com. The same message at the bottom of the page says what happened.
 
 The note is a post note, like LinkedIn's: a gist, 0–3 claims, the links, concepts, a keep/noise verdict, and the original text, including a quoted post. Only a few frontmatter fields differ. An X post has its `handle`, its `url` is always the post itself, its `post_id` is its number on X, and its publication date comes from that number. It runs on Sonnet, like LinkedIn posts (about 45 seconds and $0.15 with this vault).
 
