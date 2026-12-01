@@ -63,3 +63,37 @@ def test_two_computers_log_at_once(tmp_path, git_env, use_vault, monkeypatch, wi
         assert problem.startswith("git pull hit a conflict")
         assert "Video from B" in log and "Video from A" not in log  # B's commit kept, nothing lost
         assert "Add: Video from B" in git(b, "log", "-1", "--format=%s")
+
+
+def test_push_retries_when_another_computer_pushed_in_between(tmp_path, git_env, use_vault, monkeypatch):
+    remote, a, b = tmp_path / "remote.git", tmp_path / "a", tmp_path / "b"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    git(tmp_path, "init", "-q", "-b", "main", str(a))
+    bs = use_vault(a)
+    monkeypatch.setitem(bs.CFG, "git_sync", True)
+    bs.bootstrap_vault()
+    git(a, "remote", "add", "origin", str(remote))
+    assert bs.git_sync("Set up") is None
+    git(tmp_path, "clone", "-q", str(remote), str(b))
+
+    # B pulls, then A pushes before B's push lands: B's first push is rejected.
+    use_vault(b)
+    real_git, pushes = bs.git, []
+    def racing_git(*args):
+        if args[0] == "push" and not pushes:
+            (a / "from-a.md").write_text("A\n", encoding="utf-8")
+            git(a, "add", "-A")
+            git(a, "commit", "-q", "-m", "From A")
+            git(a, "push", "-q", "origin", "main")
+        result = real_git(*args)
+        if args[0] == "push":
+            pushes.append(result.returncode)
+        return result
+    monkeypatch.setattr(bs, "git", racing_git)
+    monkeypatch.setattr(bs.time, "sleep", lambda s: None)
+
+    bs.append_log({"title": "Video from B", "verdict": "skim"}, "done")
+    assert bs.git_sync("Add: Video from B") is None
+    assert pushes[0] != 0 and pushes[-1] == 0  # rejected once, then pushed
+    assert (b / "from-a.md").exists()
+    assert git(b, "rev-parse", "HEAD") == git(remote, "rev-parse", "main")

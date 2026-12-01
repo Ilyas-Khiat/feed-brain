@@ -17,6 +17,7 @@ import json
 import math
 import os
 import queue
+import random
 import re
 import select
 import shutil
@@ -104,6 +105,7 @@ JOBS = {}
 POST_TEXTS = {}  # job id -> the post the extension read, until the worker takes it (kept out of /jobs)
 JOB_QUEUE = queue.Queue()
 GIT_LOCK = threading.Lock()
+PUSH_ATTEMPTS = 3  # pull + push again when another computer pushed in between
 MACHINE = socket.gethostname()  # tags commits, since several computers can push to one vault
 
 
@@ -968,22 +970,29 @@ def git_sync(message):
             if not git("remote").stdout.strip():
                 return None  # local history only, no GitHub repo yet
             branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-            remote = git("ls-remote", "--exit-code", "--heads", "origin", branch)
-            if remote.returncode not in (0, 2):  # 2 = branch not on GitHub yet
-                return f"GitHub unreachable, changes kept locally: {remote.stderr.strip()[-200:]}"
-            if remote.returncode == 0:
-                r = git("pull", "--rebase", "-q", "origin", branch)
-                if r.returncode:
-                    git("rebase", "--abort")
-                    return ("git pull hit a conflict (the same note edited on two devices); "
-                            f"nothing pushed until it's resolved: {r.stderr.strip()[-200:]}")
-                if LOG.exists():  # vault is set up: other machines may have added concepts
-                    write_catalog()
-                    problem = commit("Rebuild catalog")
-                    if problem:
-                        return problem
-            r = git("push", "-q", "-u", "origin", branch)
-            return f"git push failed: {r.stderr.strip()[-300:]}" if r.returncode else None
+            # Another computer can push between our pull and our push; the push is then
+            # rejected. Pull again and retry rather than report it.
+            for attempt in range(PUSH_ATTEMPTS):
+                remote = git("ls-remote", "--exit-code", "--heads", "origin", branch)
+                if remote.returncode not in (0, 2):  # 2 = branch not on GitHub yet
+                    return f"GitHub unreachable, changes kept locally: {remote.stderr.strip()[-200:]}"
+                if remote.returncode == 0:
+                    r = git("pull", "--rebase", "-q", "origin", branch)
+                    if r.returncode:
+                        git("rebase", "--abort")
+                        return ("git pull hit a conflict (the same note edited on two devices); "
+                                f"nothing pushed until it's resolved: {r.stderr.strip()[-200:]}")
+                    if LOG.exists():  # vault is set up: other machines may have added concepts
+                        write_catalog()
+                        problem = commit("Rebuild catalog")
+                        if problem:
+                            return problem
+                r = git("push", "-q", "-u", "origin", branch)
+                if not r.returncode:
+                    return None
+                if attempt + 1 < PUSH_ATTEMPTS:
+                    time.sleep(random.uniform(1, 4))  # don't retry in lockstep with the other computer
+            return f"git push failed: {r.stderr.strip()[-300:]}"
         except (OSError, subprocess.TimeoutExpired) as e:
             return f"git sync failed: {e}"
 
