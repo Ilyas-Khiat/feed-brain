@@ -1606,7 +1606,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "Not a YouTube video URL."})
 
         for job in JOBS.values():
-            if job["video_id"] == vid and job["status"] in ("queued", "transcript", "analyzing"):
+            if job.get("video_id") == vid and job["status"] in ("queued", "transcript", "analyzing"):
                 return self._send(200, job)
 
         if not body.get("force"):

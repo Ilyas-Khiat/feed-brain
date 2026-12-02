@@ -1,8 +1,13 @@
 """brain_server.py helpers that need no Claude and no network: timestamp links, the catalog, the
 vault's git rules, the checks after a run, and how a post from LinkedIn or X is cleaned."""
 
+import http.client
+import json
+import queue
 import re
+import threading
 from datetime import date, datetime, timedelta
+from http.server import ThreadingHTTPServer
 
 import pytest
 
@@ -447,3 +452,23 @@ def test_post_title_and_budget(server):
     assert server.post_budget(400) == (3, 155)
     assert server.post_budget(30, images=2) == (2, 130)  # a picture counts as some text
     assert server.post_budget(2300, article=True) == server.note_budget(600)
+
+
+def test_video_capture_after_a_post_job(server, monkeypatch):
+    """A post job has no video_id: sending a video while one is listed must still queue it."""
+    monkeypatch.setattr(server, "JOBS", {"p1": {"id": "p1", "kind": "post", "post_id": "abc", "status": "done"}})
+    monkeypatch.setattr(server, "JOB_QUEUE", queue.Queue())
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+        conn.request("POST", "/capture", json.dumps({"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}),
+                     {"Host": f"127.0.0.1:{server.CFG['port']}", "Content-Type": "application/json"})
+        response = conn.getresponse()
+        job = json.loads(response.read())
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert response.status == 202
+    assert job["video_id"] == "dQw4w9WgXcQ" and job["status"] == "queued"
+    assert server.JOB_QUEUE.get_nowait() is server.JOBS[job["id"]]
