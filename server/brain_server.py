@@ -8,7 +8,7 @@ timestamp links, a post's original text, change report and consistency checks. T
 vault layout itself is defined in schema.md.
 """
 
-__version__ = "1.0.0"  # same as extension/manifest.json; a release tag must match both
+__version__ = "1.1.0"  # same as extension/manifest.json; a release tag must match both
 
 import base64
 import difflib

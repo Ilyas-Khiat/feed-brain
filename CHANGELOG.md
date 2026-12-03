@@ -2,7 +2,7 @@
 
 Versions follow [semantic versioning](https://semver.org). The server (`__version__` in `server/brain_server.py`) and the extension (`extension/manifest.json`) always share one version, and a release tag must match it.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-03
 
 ### Added
 - Delete a video's or a post's note from the web app: *Delete note* at the bottom of its view shows exactly what would go, then each step as it happens. It also removes its entries in concept notes, the concepts it was the only source of, and its run log entries, then syncs, so the vault's git history keeps it. Sending the video or post again writes a fresh note. While a capture is running it refuses, so the two never edit the same concept notes at once.
@@ -13,6 +13,8 @@ Versions follow [semantic versioning](https://semver.org). The server (`__versio
 ### Fixed
 - Saving a LinkedIn post from its `…` menu could send the feed's first post instead, with your own name as its author. A menu now belongs to the post you opened it from, and a block holding several posts is never sent.
 - X posts were saved with their author's name as their text, and a quoted post with its author's name as its text: X now puts the name in the same kind of box as the text, above it. The text is read again, on a post's own page and in the timeline, and a long post's "Show more" is noticed again.
+- Sending a video failed, and the extension showed the server as offline, once a LinkedIn or X post had been captured.
+- With two computers syncing one vault, a push rejected because the other computer pushed in between is now pulled and retried (up to 3 times) instead of reported.
 
 ## [1.0.0] - 2026-11-12
 
@@ -41,4 +43,5 @@ First public release.
 - *Ask the brain* dropped citations to notes whose title ends with a period.
 - `vault_name` now defaults to the vault folder's name, so "Open in Obsidian" links work whatever the folder is called.
 
+[1.1.0]: https://github.com/Ilyas-Khiat/feed-brain/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Ilyas-Khiat/feed-brain/releases/tag/v1.0.0
