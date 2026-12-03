@@ -56,7 +56,7 @@ On first start the server adds `_log.md merge=union` and `_catalog.md merge=unio
 ## Web app and server
 
 - No build step: plain ES modules in `server/web/`, served by the Python server. Hand-written SVG charts, a hand-written force layout, Louvain clustering in `brain_index.py`, BM25F search in pure Python.
-- The pages read `/api/brain` (stats, graph, the notes' metadata), `/api/search`, `/api/note` and `/api/asks`; a question is a `POST /api/ask` that streams its progress. The extension uses `/health`, `/jobs` and `POST /capture`.
+- The pages read `/api/brain` (stats, graph, the notes' metadata), `/api/search`, `/api/note` and `/api/asks`; a question is a `POST /api/ask` that streams its progress. `POST /api/delete` removes a video's or a post's note with its "Seen in" entries, the concepts it was the only source of, and its run log entries, then syncs, streaming its steps (`sync`, `remove`, `save`) as JSON lines; with `"preview": true` it only answers what would go. It answers 409 while a capture runs (`VAULT_LOCK`). The extension uses `/health`, `/jobs` and `POST /capture`.
 - The server answers only requests whose `Host` is `127.0.0.1:<port>` or `localhost:<port>` (`LOCAL_HOSTS`), which blocks DNS rebinding. Chrome extensions may call only the capture routes, never `/api/` (every note, and paid questions).
 - The theme choice is `yb-theme` in `localStorage` (a name kept from the old project name, so saved choices survive).
 

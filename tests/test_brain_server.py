@@ -472,3 +472,239 @@ def test_video_capture_after_a_post_job(server, monkeypatch):
     assert response.status == 202
     assert job["video_id"] == "dQw4w9WgXcQ" and job["status"] == "queued"
     assert server.JOB_QUEUE.get_nowait() is server.JOBS[job["id"]]
+
+
+# ---------------------------------------------------------------- deleting a note
+
+def concept_text(*entries, related=()):
+    lines = ["---", "type: concept", 'summary: "An idea."', "---", "", "# Idea", "", "## Definition", "An idea.", "",
+             "## Seen in"]
+    for target in entries:
+        lines += [f"### [[{target}|{target}]] · 2026-12-01", f"- what {target} says", "- **vs before:** adds."]
+        lines.append("")
+    lines += ["## Related", "- [[concepts/Other|Other]]: related.", ""]
+    return "\n".join(lines)
+
+
+def test_drop_seen_entry_removes_only_that_entry(server):
+    text = concept_text("videos/V1", "xposts/A (b+c)", "posts/P2")
+    out, dropped = server.drop_seen_entry(text, "xposts/A (b+c)")
+    assert dropped
+    assert "A (b+c)" not in out
+    assert "### [[videos/V1|" in out and "- what videos/V1 says" in out
+    assert "### [[posts/P2|" in out and "- what posts/P2 says" in out
+    assert "## Related\n- [[concepts/Other|Other]]: related." in out
+    assert server.drop_seen_entry(text, "xposts/A") == (text, False)  # a prefix of another name is not it
+
+
+def test_drop_seen_entry_last_before_related(server):
+    out, dropped = server.drop_seen_entry(concept_text("videos/V1", "xposts/X1"), "xposts/X1")
+    assert dropped and "xposts/X1" not in out
+    assert out.endswith("- **vs before:** adds.\n\n## Related\n- [[concepts/Other|Other]]: related.\n")
+    assert server.has_sources(out)
+    assert not server.has_sources(server.drop_seen_entry(out, "videos/V1")[0])
+
+
+def test_drop_related(server):
+    text = "## Related\n- [[concepts/Only|Only]]: x.\n- [[concepts/Only more|Only more]]: y.\n- [[concepts/Only]]: z.\n"
+    assert server.drop_related(text, "Only") == "## Related\n- [[concepts/Only more|Only more]]: y.\n"
+
+
+def test_drop_log_entries(server):
+    log = (server.LOG_HEADER + "## 2026-12-03 10:11 · [[xposts/P1|P1: P1]] · keep\n- New concepts: [[concepts/A|A]]\n\n"
+           "## 2026-12-03 10:00 · [[xposts/P10|P10: x]] · keep\n\n"
+           "## 2026-12-02 09:00 · [[videos/V|V]] · keep\n- ⚠ something\n\n")
+    out = server.drop_log_entries(log, "xposts/P1")
+    assert out == (server.LOG_HEADER + "## 2026-12-03 10:00 · [[xposts/P10|P10: x]] · keep\n\n"
+                   "## 2026-12-02 09:00 · [[videos/V|V]] · keep\n- ⚠ something\n\n")
+
+
+def delete_vault(server):
+    v = server.VAULT
+    post(v, "P1", author="Ann", verdict="keep", signal=3, captured=days_ago(0), tags=["t"], gist="g",
+         concepts=["Shared", "Only"], folder="xposts", source_tag="x")
+    video(v, "V1", title="V1", channel="C", verdict="keep", signal=3, captured=days_ago(1), tags=["t"],
+          claims=["**A.** [@00:10]"], concepts=["Shared"])
+    concept(v, "Shared", summary="Shared idea.", seen=[("videos/V1", "C: V1", ["a"]), ("xposts/P1", "Ann (X): P1", ["b"])])
+    concept(v, "Only", summary="Only idea.", seen=[("xposts/P1", "Ann (X): P1", ["c"])], related=["Shared"])
+    concept(v, "Other", summary="Other idea.", related=["Only", "Shared"])
+    server.LOG.write_text(server.LOG_HEADER + "## 2026-12-03 10:11 · [[xposts/P1|Ann: P1]] · keep\n\n"
+                          "## 2026-12-02 09:00 · [[videos/V1|V1]] · keep\n\n", encoding="utf-8")
+    return v
+
+
+def test_delete_note_cleans_the_vault(server):
+    v = delete_vault(server)
+    result = server.delete_note("xposts/P1.md")
+    assert result["deleted"] == ["xposts/P1.md", "concepts/Only.md"]
+    assert set(result["updated"]) == {"concepts/Shared.md", "concepts/Other.md", "_log.md"}
+    assert not (v / "xposts" / "P1.md").exists() and not (v / "concepts" / "Only.md").exists()
+    shared = (v / "concepts" / "Shared.md").read_text(encoding="utf-8")
+    assert "xposts/P1" not in shared and "### [[videos/V1|" in shared
+    other = (v / "concepts" / "Other.md").read_text(encoding="utf-8")
+    assert "concepts/Only" not in other and "[[concepts/Shared|Shared]]" in other
+    log = server.LOG.read_text(encoding="utf-8")
+    assert "xposts/P1" not in log and "[[videos/V1|V1]]" in log
+    catalog = server.CATALOG.read_text(encoding="utf-8")
+    assert "xposts/P1" not in catalog and "concepts/Only" not in catalog
+
+
+def test_delete_note_keeps_a_concept_another_note_links(server):
+    v = delete_vault(server)
+    post(v, "P2", author="Bob", verdict="keep", signal=3, captured=days_ago(0), tags=["t"], gist="g",
+         concepts=["Only"], folder="xposts", source_tag="x", post_id="2" * 19)
+    result = server.delete_note("xposts/P1.md")
+    assert result["deleted"] == ["xposts/P1.md"]
+    assert (v / "concepts" / "Only.md").exists()
+    assert "xposts/P1" not in (v / "concepts" / "Only.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", ["concepts/Shared.md", "../x.md", "xposts/../concepts/Shared.md", "xposts/sub/x.md",
+                                  "xposts/missing.md", "xposts/P1.txt", "", "xposts"])
+def test_delete_note_rejects_paths(server, path):
+    v = delete_vault(server)
+    (v / "xposts" / "P1.txt").write_text("x", encoding="utf-8")
+    before = sorted(p.as_posix() for p in v.rglob("*"))
+    with pytest.raises(ValueError):
+        server.delete_note(path)
+    assert sorted(p.as_posix() for p in v.rglob("*")) == before
+
+
+def api_delete(server, path, origin=None, **extra):
+    """(status, body): the JSON answer, or for a streamed delete the list of its events."""
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+        headers = {"Host": f"127.0.0.1:{server.CFG['port']}", "Content-Type": "application/json"}
+        if origin:
+            headers["Origin"] = origin
+        conn.request("POST", "/api/delete", json.dumps({"path": path, **extra}), headers)
+        response = conn.getresponse()
+        raw = response.read().decode("utf-8")
+        if "ndjson" in (response.getheader("Content-Type") or ""):
+            return response.status, [json.loads(line) for line in raw.splitlines() if line]
+        return response.status, json.loads(raw)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_api_delete(server):
+    v = delete_vault(server)
+    status, events = api_delete(server, "xposts/P1.md")
+    assert status == 200
+    assert [e["step"] for e in events if e["type"] == "step"] == ["sync", "remove", "save"]
+    assert events[-1]["type"] == "done" and events[-1]["deleted"] == ["xposts/P1.md", "concepts/Only.md"]
+    assert not (v / "xposts" / "P1.md").exists()
+
+
+def vault_files(v):
+    return {p.relative_to(v).as_posix(): p.read_bytes() for p in v.rglob("*") if p.is_file()}
+
+
+def test_delete_preview(server):
+    v = delete_vault(server)
+    before = vault_files(v)
+    assert server.delete_preview("xposts/P1.md") == {
+        "note": "xposts/P1.md", "entries": ["concepts/Shared.md"], "concepts": ["concepts/Only.md"],
+        "related": ["concepts/Other.md"], "log": 1}
+    assert vault_files(v) == before
+
+
+def test_api_delete_preview(server):
+    v = delete_vault(server)
+    before = vault_files(v)
+    status, body = api_delete(server, "xposts/P1.md", preview=True)
+    assert status == 200 and body["concepts"] == ["concepts/Only.md"]
+    assert vault_files(v) == before
+    assert api_delete(server, "concepts/Shared.md", preview=True)[0] == 400
+
+
+def test_delete_note_reports_its_steps(server):
+    delete_vault(server)
+    steps = []
+    server.delete_note("xposts/P1.md", progress=steps.append)
+    assert steps == ["sync", "remove", "save"]
+
+
+def test_api_delete_error_after_removing(server, monkeypatch):
+    v = delete_vault(server)
+    def broken():
+        raise OSError("disk full")
+    monkeypatch.setattr(server, "write_catalog", broken)
+    status, events = api_delete(server, "xposts/P1.md")
+    assert status == 200 and events[-1]["type"] == "error"
+    assert "disk full" in events[-1]["message"] and events[-1]["removed"] is True
+
+
+def test_api_delete_bad_path(server):
+    v = delete_vault(server)
+    status, body = api_delete(server, "concepts/Shared.md")
+    assert status == 400 and body["error"]
+    assert (v / "concepts" / "Shared.md").exists()
+
+
+def test_api_delete_while_a_capture_runs(server):
+    v = delete_vault(server)
+    with server.VAULT_LOCK:
+        status, body = api_delete(server, "xposts/P1.md")
+    assert status == 409 and "capture is running" in body["error"]
+    assert (v / "xposts" / "P1.md").exists()
+
+
+def test_api_delete_refuses_extensions(server):
+    v = delete_vault(server)
+    status, _ = api_delete(server, "xposts/P1.md", origin="chrome-extension://abcdefghijklmnop")
+    assert status == 403
+    assert (v / "xposts" / "P1.md").exists()
+
+
+def test_has_sources_with_crlf(server):
+    text = concept_text("videos/V1", "xposts/X1").replace("\n", "\r\n")
+    out, dropped = server.drop_seen_entry(text, "xposts/X1")
+    assert dropped and "xposts/X1" not in out and "\r\n## Related\r\n" in out
+    assert server.has_sources(out)
+
+
+def test_drop_related_keeps_bullets_outside_related(server):
+    text = ("## Seen in\n### [[videos/V1|V1]] · 2026-12-01\n- contrasts with [[concepts/Only|Only]]\n\n"
+            "## Related\n- [[concepts/Only|Only]]: x.\n- [[concepts/B|B]]: y.\n")
+    assert server.drop_related(text, "Only") == (
+        "## Seen in\n### [[videos/V1|V1]] · 2026-12-01\n- contrasts with [[concepts/Only|Only]]\n\n"
+        "## Related\n- [[concepts/B|B]]: y.\n")
+
+
+@pytest.mark.parametrize("heading", ["###  [[xposts/N|N]] · 2026-12-01", "### [[xposts/N#Gist|N]] · 2026-12-01",
+                                     "### [[xposts/N |N]] · 2026-12-01", "### 2026-12-01 · [[xposts/N|N]]",
+                                     "### [[xposts/N]] · 2026-12-01"])
+def test_drop_seen_entry_heading_variants(server, heading):
+    text = f"## Seen in\n{heading}\n- a point\n\n## Related\n"
+    assert server.drop_seen_entry(text, "xposts/N") == ("## Seen in\n## Related\n", True)
+    assert not server.drop_seen_entry(text, "xposts/N2")[1]
+
+
+def test_delete_note_reads_a_log_with_bad_bytes(server):
+    v = delete_vault(server)
+    server.LOG.write_bytes(server.LOG.read_bytes() + b"## 2026-12-01 08:00 \xff\xfe [[videos/V1|V1]] \xb7 keep\n\n")
+    server.delete_note("xposts/P1.md")
+    assert "xposts/P1" not in server.LOG.read_text(encoding="utf-8", errors="replace")
+
+
+def test_sync_waits_for_a_delete_or_a_capture(server, monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "git_sync", lambda msg: calls.append(msg))
+    with server.VAULT_LOCK:
+        server.sync_if_idle()
+    assert calls == []
+    server.sync_if_idle()
+    assert calls == ["Sync edits"]
+
+
+def test_delete_note_refreshes_the_index(server, monkeypatch):
+    v = delete_vault(server)
+    index = server.BrainIndex(v, server.DATA / "none.jsonl", server.obsidian_uri, check_every=3600)
+    monkeypatch.setattr(server, "INDEX", index)
+    assert "xposts/P1.md" in index.get().notes
+    server.delete_note("xposts/P1.md")
+    assert "xposts/P1.md" not in index.get().notes

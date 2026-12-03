@@ -235,7 +235,7 @@ export function mount(root, params) {
           el("span", { text: r.channel })),
       ];
     }
-    return el("li", { class: "result", role: "option", onclick: open },
+    return el("li", { class: "result", role: "option", onclick: open, dataset: { note: r.path } },
       source
         ? noteThumb({ kind: r.type, video_id: r.video_id, channel: r.channel })
         : el("span", { class: `marker ${r.type}`, style: r.type === "concept" ? { background: clusterColor(r.cluster) } : {} }),

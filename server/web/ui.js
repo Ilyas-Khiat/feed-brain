@@ -496,7 +496,8 @@ export async function openNote(id, { back = false } = {}) {
   const header = !source ? conceptHeader : source.format === "video" && note.fields.video_id ? videoHeader : captureHeader;
   setChildren(body, header(note),
     el("div", { class: "md" }, markdown(note.body.replace(/^\s*#\s+.*\n/, ""))),
-    linksBlock(note));
+    linksBlock(note),
+    source && deleteBlock(note));
   body.scrollTop = 0;
 }
 
@@ -604,6 +605,166 @@ function searchFor(note) {
   if (note.kind === "concept") return `concept:"${note.id.replace(/^concepts\/|\.md$/g, "")}"`;
   const by = store.brain?.byId.get(note.id)?.channel || note.fields.channel || note.fields.author || "";
   return `type:${note.kind} channel:"${by}"`;
+}
+
+// ------------------------------------------------------------ deleting a note
+
+// A short message at the bottom of the page, gone after a few seconds.
+export function toast(text, { kind = "ok", ms = 5000 } = {}) {
+  let box = $("#toasts");
+  if (!box) document.body.append(box = el("div", { id: "toasts", class: "toasts", role: "status", "aria-live": "polite" }));
+  const item = el("div", { class: `toast ${kind}` }, el("span", { class: "toast-icon", text: kind === "ok" ? "✓" : "!" }), el("span", { text }));
+  box.append(item);
+  setTimeout(() => {
+    item.classList.add("out");
+    setTimeout(() => item.remove(), motion(300));
+  }, ms);
+}
+
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const motion = (ms) => (reducedMotion.matches ? 0 : ms);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The rows of the current view that show one of these notes (data-note) fade and fold away.
+function foldRows(ids) {
+  const rows = [...document.querySelectorAll("#view [data-note]")].filter((r) => ids.includes(r.dataset.note));
+  for (const r of rows) {
+    r.style.height = `${r.offsetHeight}px`;
+    r.getBoundingClientRect(); // start the transition from the measured height
+    r.classList.add("folding");
+  }
+  return sleep(motion(rows.length ? 380 : 0));
+}
+
+// POST JSON; the answer as JSON, or an Error with the server's message.
+async function postJson(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+const DELETE_STEPS = [["sync", "Getting the latest notes"], ["remove", "Removing the note and its traces"], ["save", "Saving to GitHub"]];
+
+// Deleting a video's or a post's note (POST /api/delete): first what would go, from the server's
+// preview, then its steps as they happen, then the note leaves the page.
+function deleteBlock(note) {
+  const box = el("div", { class: "delete-block" });
+  const title = store.brain?.byId.get(note.id)?.title || note.id;
+  const name = (id) => id.replace(/^.*\//, "").replace(/\.md$/, "");
+
+  function idle() {
+    setChildren(box, el("button", { class: "btn danger", type: "button", onclick: preview }, "Delete note…"));
+  }
+
+  function failed(message) {
+    const ok = el("button", { class: "btn", type: "button", onclick: idle }, "OK");
+    setChildren(box, el("div", { class: "delete-panel error", role: "alert" },
+      el("h3", { text: "Couldn't delete it" }), el("p", { text: message }), el("div", { class: "delete-actions" }, ok)));
+    ok.focus();
+  }
+
+  async function preview() {
+    setChildren(box, el("div", { class: "delete-panel" }, el("p", { class: "muted small", text: "Checking what would be removed…" })));
+    let plan;
+    try {
+      plan = await postJson("/api/delete", { path: note.id, preview: true });
+    } catch (e) {
+      return failed(`Nothing was deleted: ${e.message}`);
+    }
+    const items = [
+      "This note",
+      plan.entries.length > 0 && `Its entry in ${plural(plan.entries.length, "concept note")}: ${plan.entries.map(name).join(", ")}`,
+      plan.concepts.length > 0 && `${plural(plan.concepts.length, "concept")} only it brought: ${plan.concepts.map(name).join(", ")}`,
+      plan.related.length > 0 && `The links to ${plan.concepts.length === 1 ? "it" : "them"} in ${plural(plan.related.length, "other concept")}`,
+      plan.log > 0 && plural(plan.log, "run log entry", "run log entries"),
+    ].filter(Boolean);
+    const remove = el("button", { class: "btn danger solid", type: "button", onclick: run }, "Delete");
+    setChildren(box, el("div", { class: "delete-panel", role: "group", "aria-label": "Delete this note" },
+      el("h3", { text: "Delete this note?" }),
+      el("ul", {}, items.map((text) => el("li", { text }))),
+      el("p", { class: "muted small", text: "It stays in the vault's git history, and you can send it again." }),
+      el("div", { class: "delete-actions" }, el("button", { class: "btn", type: "button", onclick: idle }, "Cancel"), remove)));
+    box.scrollIntoView({ block: "nearest", behavior: reducedMotion.matches ? "auto" : "smooth" });
+    remove.focus({ preventScroll: true });
+  }
+
+  async function run() {
+    const drawerBody = $("#drawer-body");
+    const rows = DELETE_STEPS.map(([key, label]) => el("li", {}, el("span", { class: "dot" }), label));
+    const bar = el("div", { class: "progress" }, el("span"));
+    const topBar = el("div", { class: "progress drawer-progress" }, el("span"));
+    const heading = el("h3", { text: "Deleting…" });
+    setChildren(box, el("div", { class: "delete-panel busy", "aria-live": "polite" }, heading, bar, el("ol", { class: "steps" }, rows)));
+    $("#drawer .drawer-bar").after(topBar);
+    drawerBody.classList.add("deleting");
+    const show = (done, active) => {
+      rows.forEach((r, i) => { r.className = i < done ? "done" : i === active ? "active" : ""; });
+      const width = `${Math.min(100, ((done + (active >= 0 ? 0.5 : 0)) / DELETE_STEPS.length) * 100)}%`;
+      bar.firstChild.style.width = width;
+      topBar.firstChild.style.width = width;
+    };
+    const cleanUp = () => {
+      topBar.remove();
+      drawerBody.classList.remove("deleting");
+    };
+    show(0, 0);
+
+    let result = null, removed = false;
+    try {
+      const res = await fetch("/api/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: note.id }) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let end;
+        while ((end = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, end).trim();
+          buffer = buffer.slice(end + 1);
+          if (!line) continue;
+          const event = JSON.parse(line);
+          if (event.type === "step") {
+            const i = DELETE_STEPS.findIndex(([key]) => key === event.step);
+            removed = removed || event.step !== "sync";
+            show(i, i);
+          } else if (event.type === "done") {
+            result = event;
+          } else if (event.type === "error") {
+            removed = event.removed;
+            throw new Error(event.message);
+          }
+        }
+      }
+      if (!result) throw new Error("the server stopped answering before it finished");
+    } catch (e) {
+      cleanUp();
+      return failed(removed
+        ? `It stopped partway (${e.message}). Some files were already removed; the next sync saves what was done. Open the note's concepts to check them.`
+        : `Nothing was deleted: ${e.message}`);
+    }
+
+    show(DELETE_STEPS.length, -1);
+    heading.textContent = "Deleted";
+    await sleep(motion(450));
+    const drawer = $("#drawer");
+    drawer.classList.add("leaving");
+    await foldRows(result.deleted);
+    await sleep(motion(120));
+    closeDrawer();
+    drawer.classList.remove("leaving");
+    cleanUp();
+    await loadBrain();
+    const concepts = result.deleted.length - 1;
+    toast(`Deleted “${title}”${concepts ? ` and ${plural(concepts, "concept")} only it brought` : ""}.`);
+    if (result.warning) toast(`Deleted here, but not synced yet: ${result.warning}`, { kind: "warn", ms: 9000 });
+  }
+
+  idle();
+  return box;
 }
 
 function linksBlock(note) {

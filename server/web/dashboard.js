@@ -836,7 +836,7 @@ function recentCard(s) {
       const src = sourceOf(n?.kind) || s.sources.find((x) => (e.note || "").startsWith(`${x.folder}/`));
       const changes = [e.new && `${e.new} new`, e.updated && `${e.updated} updated`].filter(Boolean).join(" · ");
       const verdict = n?.verdict || (src?.verdicts.includes(e.status) ? e.status : null);
-      return el("li", {},
+      return el("li", { dataset: e.note ? { note: e.note } : null },
         el("span", { class: "when", text: ago(e.time) }),
         n ? noteThumb(n) : el("div", { class: "thumb" }),
         el("div", { class: "grow" },

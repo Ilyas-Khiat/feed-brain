@@ -4,6 +4,9 @@ Versions follow [semantic versioning](https://semver.org). The server (`__versio
 
 ## [Unreleased]
 
+### Added
+- Delete a video's or a post's note from the web app: *Delete note* at the bottom of its view shows exactly what would go, then each step as it happens. It also removes its entries in concept notes, the concepts it was the only source of, and its run log entries, then syncs, so the vault's git history keeps it. Sending the video or post again writes a fresh note. While a capture is running it refuses, so the two never edit the same concept notes at once.
+
 ### Changed
 - Only saving (LinkedIn) or bookmarking (X) a post sends it, besides right-clicking it. Likes, reactions and reposts no longer send anything, and their switch is gone from the popup.
 

@@ -1024,6 +1024,11 @@ class BrainIndex:
         with self._lock:
             return self._current()
 
+    def invalidate(self):
+        """Look at the vault again on the next read, even within check_every (after a delete)."""
+        with self._lock:
+            self._checked = float("-inf")
+
     def overview_json(self):
         """(version, JSON bytes) of one snapshot, for /api/brain and its ETag."""
         with self._lock:

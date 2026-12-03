@@ -105,6 +105,7 @@ JOBS = {}
 POST_TEXTS = {}  # job id -> the post the extension read, until the worker takes it (kept out of /jobs)
 JOB_QUEUE = queue.Queue()
 GIT_LOCK = threading.Lock()
+VAULT_LOCK = threading.Lock()  # held by a capture while it runs, and by a delete: never both at once
 PUSH_ATTEMPTS = 3  # pull + push again when another computer pushed in between
 MACHINE = socket.gethostname()  # tags commits, since several computers can push to one vault
 
@@ -940,6 +941,144 @@ def append_log(job, status):
     write_text(LOG, text + entry if i == -1 else text[:i + 1] + entry + text[i + 1:])
 
 
+# ---------------------------------------------------------------- deleting a note
+
+def drop_seen_entry(text, target):
+    """A concept note without the "Seen in" entry of one note ("xposts/<name>"): its ### heading
+    and the lines under it, up to the next heading. Returns (text, whether one was removed)."""
+    # As loose as the index's link reading: extra spaces, a date first, a #heading in the link.
+    heading = re.compile(rf"###[ \t]+.*?\[\[{re.escape(target)}[ \t]*(#[^\]|]*)?(\||\]\])")
+    out, skipping, dropped = [], False, False
+    for line in text.splitlines(keepends=True):
+        if line.startswith(("### ", "## ")):
+            skipping = bool(heading.match(line))
+            dropped = dropped or skipping
+        if not skipping:
+            out.append(line)
+    return "".join(out), dropped
+
+
+def has_sources(text):
+    """Whether a concept note still has an entry under "Seen in"."""
+    m = re.search(r"^## Seen in[ \t]*\r?\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    return bool(m and re.search(r"^### \[\[", m.group(1), re.MULTILINE))
+
+
+def links_concept(text, name):
+    return re.search(rf"\[\[concepts/{re.escape(name)}(\||\]\]|#)", text) is not None
+
+
+def drop_related(text, name):
+    """A concept note without the bullets under "Related" that link to the concept `name`."""
+    out, related = [], False
+    for line in text.splitlines(keepends=True):
+        if line.startswith("## "):
+            related = line.rstrip() == "## Related"
+        if not (related and line.lstrip().startswith("- ") and links_concept(line, name)):
+            out.append(line)
+    return "".join(out)
+
+
+def drop_log_entries(text, target):
+    """_log.md without the entries about one note ("xposts/<name>")."""
+    link = re.compile(rf"\[\[{re.escape(target)}(\||\]\])")
+    chunks = re.split(r"(?m)^(?=## )", text)
+    return "".join(c for c in chunks if not (c.startswith("## ") and link.search(c.split("\n", 1)[0])))
+
+
+def note_to_delete(rel_path):
+    """The note a delete is about, or ValueError for a path that isn't a note in a source's folder."""
+    parts = rel_path.split("/")
+    folders = {d.name for d in NOTE_DIRS.values()}
+    if (len(parts) != 2 or parts[0] not in folders or not parts[1].endswith(".md") or parts[1].startswith(".")
+            or "\\" in rel_path or not (VAULT / parts[0] / parts[1]).is_file()):
+        raise ValueError(f"Not a captured note: {rel_path}")
+    return VAULT / parts[0] / parts[1]
+
+
+def delete_changes(path):
+    """What deleting a note changes, computed without touching anything: {file: its new text, or
+    None to remove it}, and a summary for the page. Its "Seen in" entries go, and the concepts it
+    was the only source of (with the links to them under "Related"), and its run log entries."""
+    target = f"{path.parent.name}/{path.stem}"
+    changes = {path: None}
+    others = [p.read_text(encoding="utf-8", errors="replace") for d in NOTE_DIRS.values() for p in d.glob("*.md") if p != path]
+    concepts = {p: p.read_text(encoding="utf-8", errors="replace")
+                for p in sorted(CONCEPTS.glob("*.md"), key=lambda p: p.stem.lower())}
+    entries, gone, related = [], [], []
+    for p, text in concepts.items():
+        new, dropped = drop_seen_entry(text, target)
+        if not dropped:
+            continue
+        if not has_sources(new) and not any(links_concept(t, p.stem) for t in others):
+            changes[p] = None
+            gone.append(p)
+        else:
+            changes[p] = new
+            entries.append(p)
+    for p, text in concepts.items():
+        if p in gone:
+            continue
+        old = changes.get(p, text)
+        new = old
+        for g in gone:
+            new = drop_related(new, g.stem)
+        if new != old:
+            changes[p] = new
+            if p not in entries:
+                related.append(p)
+    log_entries = 0
+    if LOG.exists():  # bytes that aren't UTF-8 are kept as they are
+        text = LOG.read_bytes().decode("utf-8", "surrogateescape")
+        new = drop_log_entries(text, target)
+        if new != text:
+            changes[LOG] = new
+            log_entries = text.count("\n## ") - new.count("\n## ")
+    summary = {"entries": [rel(p) for p in entries], "concepts": [rel(p) for p in gone],
+               "related": [rel(p) for p in related], "log": log_entries}
+    return changes, summary
+
+
+def delete_preview(rel_path):
+    """What delete_note would remove, for the page to show before you confirm."""
+    path = note_to_delete(rel_path)
+    return {"note": rel_path, **delete_changes(path)[1]}
+
+
+def delete_note(rel_path, progress=lambda step: None):
+    """Delete a video's or a post's note and every trace of it (delete_changes), rebuild the
+    catalog and sync. progress() hears each step: "sync", "remove", "save". The caller holds
+    VAULT_LOCK. Raises ValueError for a path that isn't a note in a source's folder."""
+    path = note_to_delete(rel_path)
+    progress("sync")
+    problem = git_sync("Sync edits")  # start from the latest notes from every device
+    if problem:
+        log(problem)
+    progress("remove")
+    changes, _ = delete_changes(path)  # after the sync: other devices may have changed the concepts
+    deleted, updated = [], []
+    for p, text in changes.items():
+        if text is None:
+            p.unlink(missing_ok=True)  # the sync may have brought its deletion from another device
+            deleted.append(rel(p))
+        else:
+            if p == LOG:
+                p.write_bytes(text.encode("utf-8", "surrogateescape"))
+            else:
+                write_text(p, text)
+            updated.append(rel(p))
+    write_catalog()
+    INDEX.invalidate()  # the page reloads right after: show it gone at once
+    log(f"deleted {rel_path}: {len(deleted) - 1} concept(s) removed, {len(updated)} file(s) cleaned")
+    result = {"deleted": deleted, "updated": sorted(updated)}
+    progress("save")
+    problem = git_sync(f"Delete: {path.stem}")
+    if problem:
+        log(problem)
+        result["warning"] = problem
+    return result
+
+
 # ---------------------------------------------------------------- git sync
 
 def git(*args):
@@ -1001,10 +1140,19 @@ def periodic_sync():
     """Bring in edits from other devices (and push this PC's) while no video is running."""
     while True:
         time.sleep(CFG["git_sync_minutes"] * 60)
-        if JOB_QUEUE.unfinished_tasks == 0:
-            problem = git_sync("Sync edits")
-            if problem:
-                log(problem)
+        sync_if_idle()
+
+
+def sync_if_idle():
+    """Sync, unless a capture or a delete is running or waiting (they sync when they're done)."""
+    if JOB_QUEUE.unfinished_tasks or not VAULT_LOCK.acquire(blocking=False):
+        return
+    try:
+        problem = git_sync("Sync edits")
+        if problem:
+            log(problem)
+    finally:
+        VAULT_LOCK.release()
 
 
 # ---------------------------------------------------------------- worker
@@ -1217,13 +1365,15 @@ def worker():
     while True:
         job = JOB_QUEUE.get()
         try:
-            fmt = SOURCES.get(job.get("kind"), {}).get("format", "video")
-            (process_post if fmt == "post" else process_video)(job)
-            finish_job(job, "done")
-        except Exception as e:
-            log(f"{job_ref(job)}: FAILED {e}")
-            traceback.print_exc()
-            finish_job(job, "failed", str(e))
+            with VAULT_LOCK:
+                try:
+                    fmt = SOURCES.get(job.get("kind"), {}).get("format", "video")
+                    (process_post if fmt == "post" else process_video)(job)
+                    finish_job(job, "done")
+                except Exception as e:
+                    log(f"{job_ref(job)}: FAILED {e}")
+                    traceback.print_exc()
+                    finish_job(job, "failed", str(e))
         finally:
             JOB_QUEUE.task_done()
 
@@ -1550,6 +1700,49 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             ASK_SLOTS.release()
 
+    def _delete(self, body):
+        """POST /api/delete: a captured note and its traces (delete_note). With "preview": what
+        would go, as JSON. Otherwise the steps stream back as one JSON event per line, then
+        "done" with what was removed, or "error" (with "removed": whether files had gone)."""
+        path = str(body.get("path") or "")
+        if body.get("preview"):
+            try:
+                return self._send(200, delete_preview(path))
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+        if not VAULT_LOCK.acquire(blocking=False):
+            return self._send(409, {"error": "A capture is running. Delete it once it's done."})
+        try:
+            try:
+                note_to_delete(path)
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            steps = []
+
+            def emit(event):
+                try:
+                    self.wfile.write((json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
+                    self.wfile.flush()
+                except OSError:
+                    pass  # the page went away: the delete still finishes
+
+            def progress(step):
+                steps.append(step)
+                emit({"type": "step", "step": step})
+
+            try:
+                emit({"type": "done", **delete_note(path, progress)})
+            except Exception as e:
+                log(f"delete failed: {e}")
+                traceback.print_exc()
+                emit({"type": "error", "message": str(e), "removed": "remove" in steps})
+        finally:
+            VAULT_LOCK.release()
+
     def do_OPTIONS(self):
         if not self._origin_ok():
             return self._send(403, {"error": "forbidden origin"})
@@ -1587,7 +1780,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._origin_ok():
             return self._send(403, {"error": "forbidden origin"})
-        if self.path not in ("/capture", "/api/ask"):
+        if self.path not in ("/capture", "/api/ask", "/api/delete"):
             return self._send(404, {"error": "not found"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -1598,6 +1791,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "expected a JSON object"})
         if self.path == "/api/ask":
             return self._ask(body)
+        if self.path == "/api/delete":
+            return self._delete(body)
         if body.get("kind") == "post":
             return self._capture_post(body)
 

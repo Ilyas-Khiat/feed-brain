@@ -523,6 +523,62 @@ a.cite:hover .cite-ts { color: inherit; }
 .links-block li a:hover { color: var(--link); }
 .links-block .rel { color: var(--muted); font-size: 12px; margin-left: 4px; }
 
+/* ------------------------------------------------------------ deleting a note */
+
+.delete-block { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border); }
+.btn.danger { color: var(--critical); }
+.btn.danger:hover { border-color: var(--critical); }
+.btn.danger.solid { background: var(--critical); color: #fff; border-color: transparent; }
+.btn.danger.solid:hover { opacity: .9; }
+.btn:disabled { opacity: .5; cursor: default; }
+.delete-panel {
+  border: 1px solid color-mix(in srgb, var(--critical) 45%, var(--border)); border-radius: 10px; padding: 14px 16px;
+  background: color-mix(in srgb, var(--critical) 6%, var(--surface)); animation: panel-in .18s ease-out;
+}
+.delete-panel.busy { border-color: var(--border); background: var(--surface-2); }
+.delete-panel h3 { font-size: 14px; margin: 0 0 8px; }
+.delete-panel ul { margin: 0 0 10px; padding-left: 18px; font-size: 13px; display: grid; gap: 3px; }
+.delete-panel p { margin: 0 0 10px; font-size: 13px; }
+.delete-panel.error p { color: var(--critical); }
+.delete-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.progress { height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; margin: 4px 0 12px; }
+.progress span { display: block; height: 100%; width: 0; background: var(--critical); border-radius: inherit; transition: width .45s ease; }
+.delete-panel .progress span { background: var(--focus); }
+.drawer-progress { height: 3px; margin: 0; border-radius: 0; }
+.drawer-progress span { background: var(--focus); animation: progress-glow 1.2s ease-in-out infinite; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 13px; color: var(--muted); }
+.steps li { display: flex; align-items: center; gap: 9px; transition: color .2s; }
+.steps .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); flex: none; box-sizing: border-box; }
+.steps li.active { color: var(--text); }
+.steps li.active .dot { border-color: var(--focus); border-top-color: transparent; animation: spin .8s linear infinite; }
+.steps li.done { color: var(--text-2); }
+.steps li.done .dot { border-color: var(--good); background: var(--good); box-shadow: inset 0 0 0 2px var(--surface-2); }
+.drawer-body.deleting > :not(.delete-block) { opacity: .35; pointer-events: none; transition: opacity .25s; }
+.drawer { transition: transform .32s cubic-bezier(.4, 0, .2, 1), opacity .32s; }
+.drawer.leaving { transform: translateX(40px); opacity: 0; }
+[data-note].folding {
+  overflow: hidden; opacity: 0; height: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important;
+  margin-top: 0 !important; margin-bottom: 0 !important; border-width: 0 !important;
+  transition: opacity .2s, height .35s ease .1s, padding .35s ease .1s, margin .35s ease .1s;
+}
+.toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 60; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
+.toast {
+  display: flex; align-items: center; gap: 10px; max-width: min(560px, 92vw); padding: 10px 16px; border-radius: 10px;
+  background: var(--text); color: var(--page); font-size: 13.5px; box-shadow: var(--shadow); pointer-events: auto;
+  animation: toast-in .25s ease-out;
+}
+.toast-icon { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--good); color: #fff; font-size: 12px; font-weight: 700; flex: none; }
+.toast.warn .toast-icon { background: var(--warning); color: #000; }
+.toast.out { opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes panel-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes progress-glow { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .delete-panel, .toast, .steps li.active .dot, .drawer-progress span { animation: none; }
+  .drawer, .progress span, [data-note].folding, .toast.out, .drawer-body.deleting > * { transition: none; }
+}
+
 .md { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .md h1, .md h2, .md h3, .md h4 { line-height: 1.3; margin: 20px 0 8px; letter-spacing: -0.01em; }
 .md h1 { font-size: 18px; } .md h2 { font-size: 15.5px; } .md h3 { font-size: 13.5px; } .md h4 { font-size: 13px; }

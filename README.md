@@ -33,7 +33,7 @@ I watch a lot of technical video as a first pass before reading papers, and with
 | **2. Distill** | Claude writes a note sized to the video: a spoiler, 3 to 8 key claims each with an example and a timestamp link, the sources the video cites, and a verdict (*watch*, *skim* or *skip*). A 20-minute video becomes about 250 words. |
 | **3. Connect** | The ideas go into shared **concept notes**. The tenth video about attention updates the *Attention* note rather than making a new one, so knowledge builds up instead of piling up. |
 | **4. Check** | The claims that matter most are web-searched. A disputed one gets a ⚠ flag and a source, and the note gets a trust rating. |
-| **5. Use** | Read it in Obsidian, or in the local web app: a dashboard, a topic graph, ranked search down to the single claim, and **Ask the brain**, which answers from your notes with a citation for each point. |
+| **5. Use** | Read it in Obsidian, or in the local web app: a dashboard, a topic graph, ranked search down to the single claim, and **Ask the brain**, which answers from your notes with a citation for each point. A note you don't want can be deleted there, with its traces in the concept notes. |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/note-dark.png">
