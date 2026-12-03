@@ -9,6 +9,7 @@ Versions follow [semantic versioning](https://semver.org). The server (`__versio
 
 ### Fixed
 - Saving a LinkedIn post from its `…` menu could send the feed's first post instead, with your own name as its author. A menu now belongs to the post you opened it from, and a block holding several posts is never sent.
+- X posts were saved with their author's name as their text, and a quoted post with its author's name as its text: X now puts the name in the same kind of box as the text, above it. The text is read again, on a post's own page and in the timeline, and a long post's "Show more" is noticed again.
 
 ## [1.0.0] - 2026-11-12
 

@@ -5,7 +5,8 @@
 //
 // X has two layouts, and this reads both:
 // - the new one (seen in November 2026): a post is an <article>, its text the first
-//   div[dir="auto"] in it, its date a link to the post ("16h", "21:11 · 4 Nov 2026"). A quoted
+//   div[dir="auto"] in it that isn't in a link (the author's name is one too, in the link to
+//   their profile), its date a link to the post ("16h", "21:11 · 4 Nov 2026"). A quoted
 //   post is an <article> inside a div[role="link"][data-slot="embedded-tweet-frame"]. The buttons
 //   sit in [data-engagement-action="like" | "bookmark" | "retweet"…], with aria-pressed saying
 //   whether you already did it.
@@ -88,9 +89,11 @@
     return "";
   }
 
-  // Which layout a post is in, and its own text box.
+  // Which layout a post is in, and its own text box. In the new layout the author's name is a
+  // div[dir="auto"] too, inside the link to their profile, above the text: links are skipped.
   const older = (post) => post.matches('[data-testid="tweet"]');
-  const textBoxOf = (post) => own(post, older(post) ? TEXT : NEW_TEXT)[0] || null;
+  const textBoxes = (els) => els.filter((el) => !el.closest("a[href]"));
+  const textBoxOf = (post) => (older(post) ? own(post, TEXT) : textBoxes(own(post, NEW_TEXT)))[0] || null;
 
   // The quoted post, if any: its author and its text (an X article shows a title and a preview,
   // in two boxes).
@@ -102,7 +105,7 @@
     const handle = (decode(href).match(STATUS_RE) || [])[1] || "";
     // A quoted article (older layout) has no tweetText: its title and first lines, under its cover.
     const cover = older(post) && !mine(TEXT).length && card.querySelector('[data-testid="article-cover-image"]');
-    const boxes = cover ? [...cover.parentElement.querySelectorAll(NEW_TEXT)] : mine(older(post) ? TEXT : NEW_TEXT);
+    const boxes = cover ? [...cover.parentElement.querySelectorAll(NEW_TEXT)] : older(post) ? mine(TEXT) : textBoxes(mine(NEW_TEXT));
     const text = boxes.map((box) => clean(textOf(box))).filter(Boolean).join("\n\n");
     return { author: nameOf(card, handle, mine) || (handle && `@${handle}`), text };
   }
