@@ -50,6 +50,8 @@ def test_fmt_ts_round_trips(server, seconds, label):
     ("  ...  ", "untitled"),
     ("#tag [x] ^y|z", "tag x y z"),
     ("x" * 150, "x" * 100),
+    ("Le chômage à 10 000 €", "Le chômage à 10 000 €"),  # one-character accents, plain spaces
+    ("Zero​width ‎and soft­hyphen", "Zerowidth and softhyphen"),  # invisible characters dropped
 ])
 def test_safe_filename(server, title, name):
     assert server.safe_filename(title) == name
@@ -267,6 +269,49 @@ def test_server_files_and_dot_folders_are_not_changes(server):
         write(v / ".obsidian" / "workspace.md", "x")
     changes, warnings = run(server, write_notes)
     assert warnings == [] and len(changes["created"]) == 2
+
+
+PLANNED = "Le chômage à 10 000 €"  # what the server asks for
+RETYPED = "Le chômage à 10 000 €"  # looks the same, isn't the same file name
+
+
+def test_a_note_saved_under_a_lookalike_name_is_moved_and_its_links_fixed(server):
+    v = server.VAULT
+    write(v / "videos" / "Le chomage.md", "an older note, not this run's\n")
+    before = server.snapshot()
+    good_video(v, RETYPED, concepts=["Topic"])
+    topic(v, seen_in=f"videos/{RETYPED}")
+    moved = server.adopt_lookalike(v / "videos" / f"{PLANNED}.md", before)
+    assert moved == f"{RETYPED}.md"
+    assert sorted(p.name for p in (v / "videos").iterdir()) == ["Le chomage.md", f"{PLANNED}.md"]
+    assert f"[[videos/{PLANNED}|" in (v / "concepts" / "Topic.md").read_text(encoding="utf-8")
+    assert RETYPED not in (v / "concepts" / "Topic.md").read_text(encoding="utf-8")
+
+
+def test_a_lookalike_from_before_the_run_or_two_of_them_are_left_alone(server):
+    v = server.VAULT
+    good_video(v, RETYPED)
+    before = server.snapshot()
+    assert server.adopt_lookalike(v / "videos" / f"{PLANNED}.md", before) is None  # not this run's
+    before = server.snapshot()
+    good_video(v, "Le chômage à 10 000 €")
+    good_video(v, "Le chômage​ à 10 000 €")
+    assert server.adopt_lookalike(v / "videos" / f"{PLANNED}.md", before) is None  # which one?
+    assert not (v / "videos" / f"{PLANNED}.md").exists()
+
+
+def test_write_note_keeps_a_note_claude_saved_under_a_lookalike_name(server, monkeypatch):
+    v = server.VAULT
+    def claude(prompt, model, read_dirs):  # Claude retypes the accents as two characters
+        good_video(v, RETYPED, video_id=VID)
+        topic(v, seen_in=f"videos/{RETYPED}")
+        return {"total_cost_usd": 0.0}
+    monkeypatch.setattr(server, "run_claude", claude)
+    job = {"video_id": VID, "kind": "video", "max_words": 200, "reprocess": False}
+    server.write_note(job, v / "videos" / f"{PLANNED}.md", "prompt", "sonnet", 0)
+    assert job["note"] == f"videos/{PLANNED}.md" and job["verdict"] == "watch"
+    assert job["warnings"] == []
+    assert [c["path"] for c in job["changes"]["created"]] == [f"videos/{PLANNED}.md", "concepts/Topic.md"]
 
 
 def test_finish_run_links_timestamps_and_rebuilds_the_catalog(server):

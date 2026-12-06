@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). The server (`__version__` in `server/brain_server.py`) and the extension (`extension/manifest.json`) always share one version, and a release tag must match it.
 
+## [Unreleased]
+
+### Fixed
+- A capture could be reported as failed ("Claude finished without writing…") although its note was written, when the title held a character Claude types differently: an accent stored as two characters, an unusual space as in "10 000 €", or an invisible character. File names are now made of plain characters, and a note Claude still saves under a look-alike name is moved to the expected name, with the links that run wrote to it.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added

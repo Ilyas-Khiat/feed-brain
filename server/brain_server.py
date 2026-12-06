@@ -221,10 +221,19 @@ def ts_to_seconds(ts):
     return secs
 
 
+def plain_chars(text):
+    """Text as Claude would retype it: an accent stored as one character (NFC), no invisible
+    characters (zero-width spaces, direction marks, soft hyphens), and odd spaces ("10 000 €"
+    with a narrow no-break space) left for the caller's whitespace rule."""
+    text = unicodedata.normalize("NFC", text)
+    return "".join(" " if c.isspace() else c for c in text if unicodedata.category(c) != "Cf")
+
+
 def safe_filename(title, max_len=100):
-    # Typographic quotes become plain ones: Claude tends to retype the path with
-    # ASCII quotes, and the run would then miss the note it just wrote.
-    name = title.translate(str.maketrans({"‘": "'", "’": "'", "“": " ", "”": " "}))
+    # Claude retypes the path it is given, and the run then misses the note it just wrote if
+    # the name holds anything it types differently: typographic quotes become plain ones, and
+    # accents, spaces and invisible characters are made plain too (plain_chars).
+    name = plain_chars(title).translate(str.maketrans({"‘": "'", "’": "'", "“": " ", "”": " "}))
     name = re.sub(r'[\\/:*?"<>|#^\[\]]', " ", name)
     name = re.sub(r"\s+", " ", name).strip(" .")
     return name[:max_len].rstrip(" .") or "untitled"
@@ -274,6 +283,36 @@ def find_existing_note(ref, folder=VIDEOS, key="video_id"):
 def new_note_path(title, ref, folder=VIDEOS):
     path = folder / f"{safe_filename(title)}.md"
     return folder / f"{safe_filename(title)} ({ref[-11:]}).md" if path.exists() else path
+
+
+def lookalike_key(name):
+    """What two file names that look the same on screen have in common."""
+    name = unicodedata.normalize("NFKC", plain_chars(name))
+    name = name.translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'}))
+    return re.sub(r"\s+", " ", name).strip().casefold()
+
+
+def adopt_lookalike(note_path, before):
+    """If Claude saved the note under a name that only looks like note_path's (an accent or a
+    space typed differently), move it to note_path and point the links this run wrote at it.
+    Only a note this run created, alone in its folder with that look, is moved. Returns its old
+    name, or None."""
+    if note_path.exists():
+        return None
+    key = lookalike_key(note_path.stem)
+    found = [p for p in note_path.parent.glob("*.md") if p not in before and lookalike_key(p.stem) == key]
+    if len(found) != 1:
+        return None
+    old = found[0]
+    old.rename(note_path)
+    folder = note_path.parent.name
+    link = re.compile(rf"\[\[{re.escape(folder)}/{re.escape(old.stem)}(?=[|#\]])")
+    for path, text in snapshot().items():
+        if before.get(path) != text:
+            fixed = link.sub(lambda m: f"[[{folder}/{note_path.stem}", text)
+            if fixed != text:
+                write_text(path, fixed)
+    return old.name
 
 
 # ---------------------------------------------------------------- vault
@@ -1179,6 +1218,12 @@ def write_note(job, note_path, prompt, model, started, after_write=None, read_di
     try:
         result = run_claude(prompt, model, read_dirs)
     finally:
+        try:
+            moved = adopt_lookalike(note_path, before)
+            if moved:
+                log(f"{job_ref(job)}: Claude saved the note as {moved!r}; moved it to {note_path.name!r}")
+        except OSError as e:
+            log(f"{job_ref(job)}: couldn't move a look-alike note to {note_path.name!r}: {e}")
         written = note_path.exists()
         if job["reprocess"] and not written:
             write_text(note_path, before[note_path])  # the run produced nothing: keep the old note
