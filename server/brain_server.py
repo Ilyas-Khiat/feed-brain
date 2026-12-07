@@ -1879,6 +1879,13 @@ class Handler(BaseHTTPRequestHandler):
         post = clean_post(body.get("post"), kind)
         if not post:
             return self._send(400, {"error": f"Couldn't read this post's text. Reload the {SOURCES[kind]['platform']} tab and try again."})
+        raw = body.get("post")
+        problem = misread(post, raw.get("page_title") if isinstance(raw.get("page_title"), str) else "")
+        if problem:
+            log(f"{kind} {post['key']}: refused, {problem}")
+            platform = SOURCES[kind]["platform"]
+            return self._send(422, {"error": f"This post wasn't sent: {problem}. {platform} may have changed its page, "
+                                             "and Feed Brain needs an update to read it."})
         key = post["key"]  # a post's identity on its platform
         for job in JOBS.values():
             if job.get("kind") == kind and job.get("post_id") == key and job["status"] in ("queued", "transcript", "analyzing"):
@@ -1990,6 +1997,52 @@ def clean_post(raw, kind="post"):
         "images": images,  # the post's pictures and document pages, downloaded for the run
     }
     return post if post["text"] or post["shared_text"] or post["images"] else None
+
+
+# A post read wrong. The extension reads posts from the page, which the platform redesigns
+# without notice: a reader that falls behind reads the author's name, or their bio, as the
+# text. Such a post is refused, with a reason, instead of becoming a confident, wrong note.
+# On a post's own page the tab's title says what the post is, and is checked against too:
+# X writes `Name on X: "the start of its text…" / X`. A title in any other shape (another
+# language, a page still loading) is never a reason to refuse.
+
+PAGE_TITLES = {  # by source key (sources.py)
+    "xpost": re.compile(r'^(?:\(\d+\+?\)\s*)?(?P<name>.+?) on X: ["“](?P<text>.*) / X$', re.S),
+}
+ARTICLE_MIN_WORDS = 40  # fewer, and an article's body wasn't found
+
+
+def words(text):
+    """The words of a text, folded, for comparing two readings of it: no accents, no case, no
+    links (X shows a t.co address in a title, the link's domain in the text), no punctuation."""
+    text = unicodedata.normalize("NFKD", re.sub(r"https?://\S+", " ", str(text or "")))
+    return re.findall(r"[^\W_]+", "".join(c for c in text if not unicodedata.combining(c)).lower())
+
+
+def misread(post, page_title=""):
+    """Why `post` (from clean_post) looks read wrong, in a few words, or None when it looks right."""
+    author = words(post["author"])
+    if author and words(post["text"]) == author:
+        return "what was read as its text is its author's name"
+    if post["shared_text"] and words(post["shared_text"]) == words(post["shared_author"]):
+        return "what was read as the quoted post's text is its author's name"
+    if post["article"] and not post["truncated"] and len(words(post["text"])) < ARTICLE_MIN_WORDS:
+        return f"only {len(words(post['text']))} words of the article were found, not its body"
+    m = PAGE_TITLES.get(post["kind"], re.compile(r"(?!)")).match(line(page_title, 1000))
+    if not m:
+        return None
+    name, said = words(m["name"]), m["text"].strip().rstrip('"”').strip()
+    if name and author and post["author"].lstrip("@").lower() not in (post["headline"].lstrip("@").lower(), "unknown author") \
+            and not (set(name) <= set(author) or set(author) <= set(name)):
+        return f"the author was read as {post['author']}, but the page says {m['name'].strip()}"
+    expected = words(said)
+    if said.endswith("…"):
+        expected = expected[:-1]  # cut short, maybe mid-word
+    expected = expected[:12]
+    read = set(words(f"{post['article']}\n{post['text']}"))
+    if len(expected) >= 4 and post["text"] and sum(w in read for w in expected) < len(expected) / 2:
+        return f"what was read doesn't match the page, whose title starts \"{said[:80]}\""
+    return None
 
 
 def main():

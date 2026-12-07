@@ -519,6 +519,93 @@ def test_video_capture_after_a_post_job(server, monkeypatch):
     assert server.JOB_QUEUE.get_nowait() is server.JOBS[job["id"]]
 
 
+# ---------------------------------------------------------------- posts: a page read wrong
+
+def xpost(**kw):
+    return {"id": "1790000000000000000", "handle": "sample_user", "author": "Sample Author",
+            "text": "Ships are safe in harbour, but that is not what ships are built for.", **kw}
+
+
+def misread(server, raw, page_title="", kind="xpost"):
+    return server.misread(server.clean_post(raw, kind), page_title)
+
+
+def test_misread_accepts_a_good_read(server):
+    assert misread(server, xpost()) is None
+    assert misread(server, xpost(), 'Sample Author on X: "Ships are safe in harbour, but that is not what ships are built for." / X') is None
+
+
+def test_misread_text_is_the_authors_name(server):
+    assert "name" in misread(server, xpost(text="Sample  Author"))
+    assert "name" in misread(server, xpost(text="", shared={"author": "Other Person", "text": "Other Person"}))
+
+
+def test_misread_article_without_its_body(server):
+    article = {"title": "Why harbours matter"}
+    assert "article" in misread(server, xpost(article=article, text="A few words only."))
+    assert misread(server, xpost(article=article, text="A few words only.", truncated=True)) is None  # its start, marked
+    assert misread(server, xpost(article=article, text=" ".join(["word"] * 120))) is None
+
+
+def test_misread_text_not_on_the_page(server):
+    """The page's title starts with the post's text: an author's bio read instead disagrees."""
+    bio = xpost(text="Sailor at @harbour. Busy keeping ships safe. Previously built boats (@boatyard)")
+    title = 'Sample Author on X: "Ships are not built for harbours - How the sea rewrites the rules of sailing" / X'
+    assert "page" in misread(server, bio, title)
+
+
+def test_misread_author_not_on_the_page(server):
+    title = 'Someone Else on X: "Ships are safe in harbour, but that is not what ships are built for." / X'
+    assert "author" in misread(server, xpost(), title)
+
+
+@pytest.mark.parametrize("title", [
+    # X cuts a long text short, mid-word, with "…", and folds its lines
+    'Sample Author on X: "Ships are safe in harbour, but that is not wh… / X',
+    # a link is a t.co address in the title, its domain in the text
+    'Sample Author on X: "Ships are safe in harbour https://t.co/AbC123xyz but that is not what ships are built for." / X',
+    # notifications count, curly quotes
+    '(3) Sample Author on X: “Ships are safe in harbour, but that is not what ships are built for.” / X',
+])
+def test_misread_page_title_variants(server, title):
+    assert misread(server, xpost(), title) is None
+
+
+def test_misread_article_title_on_the_page(server):
+    article = xpost(article={"title": "Why harbours matter"}, text=" ".join(["sea"] * 120))
+    assert misread(server, article, 'Sample Author on X: "Why harbours matter" / X') is None
+
+
+@pytest.mark.parametrize("title", ["X", "Home / X", "", 'Sample Author sur X : "Autre chose entièrement" / X',
+                                   'Sample Author on X: "" / X', 'Sample Author on X: "https://t.co/AbC123xyz" / X'])
+def test_misread_skips_a_title_it_cant_use(server, title):
+    assert misread(server, xpost(), title) is None
+
+
+def test_misread_reads_x_titles_only_for_x(server):
+    post = {"urn": URN, "author": "Sample Author", "text": "Hello."}
+    assert misread(server, post, 'Sample Author on X: "Something else entirely, nothing alike" / X', kind="post") is None
+
+
+def test_capture_refuses_a_misread_post(server, monkeypatch):
+    monkeypatch.setattr(server, "JOBS", {})
+    monkeypatch.setattr(server, "JOB_QUEUE", queue.Queue())
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+        conn.request("POST", "/capture", json.dumps({"kind": "post", "source": "xpost", "post": xpost(text="Sample Author")}),
+                     {"Host": f"127.0.0.1:{server.CFG['port']}", "Content-Type": "application/json"})
+        response = conn.getresponse()
+        body = json.loads(response.read())
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert response.status == 422
+    assert body["error"].startswith("This post wasn't sent:") and "X may have changed" in body["error"]
+    assert server.JOBS == {} and server.JOB_QUEUE.empty()
+
+
 # ---------------------------------------------------------------- deleting a note
 
 def concept_text(*entries, related=()):

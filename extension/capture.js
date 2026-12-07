@@ -94,6 +94,13 @@ window.brainCapture = (site) => {
     }
   }
 
+  // On a post's own page, the tab's title says what the post is: the server checks what was read
+  // against it (brain_server.misread), so a page the reader no longer understands is refused.
+  const read = (post) => {
+    const data = site.readPost(post);
+    return data && site.onPostPage() && post === site.pagePost() ? { ...data, page_title: document.title } : data;
+  };
+
   const remember = (post) => {
     if (post) [lastPost, lastPostAt] = [post, Date.now()];
   };
@@ -120,7 +127,7 @@ window.brainCapture = (site) => {
         return;
       }
       try {
-        const data = site.readPost(owner);
+        const data = read(owner);
         if (data) send(data, "saved");
         else toast(`This post wasn't sent: ${site.unreadable(owner)}`, "error");
       } catch (err) {
@@ -142,7 +149,7 @@ window.brainCapture = (site) => {
 
   function answer(post, missing) {
     if (!post) return { error: `${missing} (${site.posts().length} posts recognised on this page)` };
-    const data = site.readPost(post);
+    const data = read(post);
     return data ? { post: data } : { error: `Found the post but ${site.unreadable(post)}` };
   }
 

@@ -4,6 +4,9 @@ Versions follow [semantic versioning](https://semver.org). The server (`__versio
 
 ## [Unreleased]
 
+### Added
+- A post that was clearly read wrong is refused, with the reason at the bottom of the page, instead of becoming a note: a text that is its author's name, a quoted post whose text is its author's name, an X article without its body. On an X post's own page it's also checked against the tab's title, which X writes as the author and the start of the text: a different author, or a text that doesn't match, is refused. LinkedIn and X redesign their pages without notice, so a reader that falls behind now shows up as an error, not as a wrong note.
+
 ### Fixed
 - A capture could be reported as failed ("Claude finished without writing…") although its note was written, when the title held a character Claude types differently: an accent stored as two characters, an unusual space as in "10 000 €", or an invisible character. File names are now made of plain characters, and a note Claude still saves under a look-alike name is moved to the expected name, with the links that run wrote to it.
 - An X article was saved with its author's bio as its text, from the "About the author" box under it, and none of the article: X's new layout has none of the markers the extension looked for. On its page the whole article is read again (title, headings, pictures and their captions, links), and in a timeline its card is noticed, so the extension reads the rest from its page.
