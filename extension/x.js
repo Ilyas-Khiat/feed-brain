@@ -9,7 +9,10 @@
 //   their profile), its date a link to the post ("16h", "21:11 · 4 Nov 2026"). A quoted
 //   post is an <article> inside a div[role="link"][data-slot="embedded-tweet-frame"]. The buttons
 //   sit in [data-engagement-action="like" | "bookmark" | "retweet"…], with aria-pressed saying
-//   whether you already did it.
+//   whether you already did it. An X article has no markers either: on its own page its title
+//   is the <h1>, its body .x-article-body, and an "About the author" box with their bio follows
+//   it; in a timeline it's a card, a link to the post (class "group/article-card") holding its
+//   cover, its title and its first lines.
 // - the older one, marked with data-testid attributes: the post is article[data-testid="tweet"],
 //   its text [data-testid="tweetText"], its author [data-testid="User-Name"], its date a <time>.
 //   A quoted post sits inside as a div[role="link"].
@@ -174,6 +177,9 @@
   const ARTICLE_TITLE = '[data-testid="twitter-article-title"]';
   const ARTICLE_BODY = '[data-testid="longformRichTextComponent"]';
   const ARTICLE_COVER = '[data-testid="article-cover-image"]';
+  const NEW_ARTICLE_BODY = ".x-article-body"; // the new layout's article page
+  const NEW_ARTICLE_CARD = 'a[class*="article-card"]'; // and its card in a timeline
+  const ARTICLE_PARTS = [ARTICLE_VIEW, ARTICLE_COVER, NEW_ARTICLE_BODY, NEW_ARTICLE_CARD].join(", ");
 
   // An article's body as Markdown-ish text: headings, quotes, lists, code, tables, and where its
   // pictures, videos and embedded posts sit. Its blocks are the body's top-level elements.
@@ -203,9 +209,10 @@
       } else if (table) {
         out.push([...table.querySelectorAll("tr")].map((tr) => `| ${[...tr.children].map((c) => clean(c.innerText).replace(/\n/g, " ")).join(" | ")} |`).join("\n"));
       } else if (block.querySelector('[data-testid="videoPlayer"], video')) out.push("[Video]");
-      else if (block.querySelector('[data-testid="tweetPhoto"]')) {
+      else if (block.matches("figure") || block.querySelector('[data-testid="tweetPhoto"]')) {
         const n = [...block.querySelectorAll("img")].map(photoAt).find((i) => i > 0);
-        out.push(n ? `[Image ${n}]` : "[Image]");
+        const caption = clean(block.querySelector("figcaption")?.innerText || "");
+        out.push((n ? `[Image ${n}]` : "[Image]") + (caption ? ` ${caption}` : ""));
       } else if (text()) out.push(text());
     }
     return out.join("\n\n");
@@ -214,25 +221,28 @@
   // An article on its own page: the whole text. In a timeline: only its card (title, a few lines,
   // a cover), marked `partial` so the extension reads it from its page instead (background.js).
   function readArticle(post, ident) {
-    const view = own(post, ARTICLE_VIEW)[0];
+    // The new layout's page has no wrapper around the article: the post is the view.
+    const view = own(post, ARTICLE_VIEW)[0] || (own(post, NEW_ARTICLE_BODY).length ? post : null);
     const author = nameOf(post, ident.handle, (sel) => own(post, sel)) || ident.handle;
     const page = `https://x.com/${ident.handle}/status/${ident.id}`;
     if (view) {
-      const body = view.querySelector(ARTICLE_BODY);
+      const body = view.querySelector(`${ARTICLE_BODY}, ${NEW_ARTICLE_BODY}`);
       const images = imagesOf([...view.querySelectorAll('[data-testid="tweetPhoto"] img, img')]);
       const text = body ? articleText(body, images) : clean(view.innerText);
       return {
         ...ident, author, text, shared: null,
-        article: { title: clean(view.querySelector(ARTICLE_TITLE)?.innerText || "").slice(0, 300) },
-        links: linksOf(view, body),
+        article: { title: clean((view.querySelector(ARTICLE_TITLE) || view.querySelector("h1"))?.innerText || "").slice(0, 300) },
+        // In the new layout the post holds the author's bio too: only the body's links.
+        links: linksOf(older(post) ? view : body || view, body),
         media: [...new Set([...mediaOf(view, body).filter((m) => m !== "article"), "article"])],
         images,
         truncated: false,
       };
     }
-    const cover = own(post, ARTICLE_COVER)[0];
+    const cover = own(post, ARTICLE_COVER)[0] || own(post, NEW_ARTICLE_CARD)[0];
     if (!cover) return null;
-    const lines = [...(cover.parentElement?.querySelectorAll('div[dir="auto"]') || [])].map((d) => clean(d.innerText)).filter(Boolean);
+    const box = cover.matches(NEW_ARTICLE_CARD) ? cover : cover.parentElement;
+    const lines = [...(box?.querySelectorAll('div[dir="auto"]') || [])].map((d) => clean(d.innerText)).filter(Boolean);
     return {
       ...ident, author, text: lines.slice(1).join("\n"), shared: null,
       article: { title: (lines[0] || "").slice(0, 300) },
@@ -248,7 +258,7 @@
     if (!post) return null;
     const ident = idOf(post);
     if (!ident) return null;
-    if (older(post) && own(post, `${ARTICLE_VIEW}, ${ARTICLE_COVER}`).length) return readArticle(post, ident);
+    if (own(post, ARTICLE_PARTS).length) return readArticle(post, ident);
     const box = textBoxOf(post);
     // X shows the start of a long post, and "Show more": a link under the text in the older
     // layout, a button at the end of the text in the new one.
